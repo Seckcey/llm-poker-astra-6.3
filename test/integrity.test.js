@@ -169,7 +169,7 @@ test('a provider tool signal vetoes even an otherwise valid decision across all 
         return Response.json(envelope)
       })
     assert.ok(!payload.tools && !payload.previous_response_id && !payload.previous_interaction_id)
-    assert.equal(output.code, 'tool')
+    assert.equal(output.code, provider === 'xai' ? 'web' : 'tool')
     assert.ok(!output.value)
   }
 })

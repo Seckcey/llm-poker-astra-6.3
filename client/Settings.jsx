@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react'
 import { Check, Download, KeyRound, LockKeyhole, RefreshCw, Radio, ShieldCheck, Unplug, X } from 'lucide-react'
 import { characterFor, effortNames, getJson, labs, localModels, modes, playerInfo } from './game'
 import './settings.css'
+import { FormatButtons, TournamentRules } from './Format'
 
 const local = Object.keys(localModels)
 const sources = {
@@ -107,21 +108,26 @@ function KeyRow({ id, info, open, expand, change, busy, unlocked }) {
 
 function ExportPanel({ match }) {
   const [includeCards, setIncludeCards] = useState(false)
+  const tournament = match.format === 'last-stand'
   return <section className="export-panel">
-    <h3>{modes[match.mode]} · {match.pairs * 2} hands</h3>
-    <p>Heads-up no-limit Hold’em · Play chips<br/>200 per seat · Blinds 1 / 2 · Seats swap each pair</p>
+    <h3>{tournament ? 'Last Stand · ' : ''}{modes[match.mode]} · {tournament ? match.hands : match.pairs * 2} {tournament && match.hands === 1 ? 'hand' : 'hands'}</h3>
+    <p>Heads-up no-limit Hold’em · Play chips<br/>{tournament
+      ? '20 per seat · Rising blinds · Fixed seats'
+      : '200 per seat · Blinds 1 / 2 · Seats swap each pair'}</p>
     {match.players.map(player => <div key={player}><strong>{playerInfo(player).full ?? player}</strong></div>)}
     <label className="check-row">
       <input type="checkbox" checked={includeCards} disabled={!match.done} onChange={e => setIncludeCards(e.target.checked)}/>
-      Reveal completed pairs in export
+      Reveal completed {tournament ? 'hands' : 'pairs'} in export
     </label>
     <a className="export outline" href={'/api/matches/' + match.id + '/export' + (includeCards ? '?reveal=1' : '')}
       download><Download/>Export match JSON</a>
   </section>
 }
 
-export function Settings({ match, initialMode, watch, running, ModeButtons }) {
+export function Settings({ match, initialMode, initialFormat, watch, running, ModeButtons }) {
   const [mode, select] = useState(initialMode ?? match?.mode ?? 'tells')
+  const [format, setFormat] = useState(initialFormat ?? match?.format ?? 'paired')
+  const tournament = format === 'last-stand'
   const [tab, setTab] = useState('match')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -199,7 +205,8 @@ export function Settings({ match, initialMode, watch, running, ModeButtons }) {
     e.preventDefault()
     if (!unlocked || !players.every(Boolean) || duplicate) return
     perform(async () => {
-      const result = await call('/api/matches', 'POST', { mode, players, pairs: Number(pairs) })
+      const result = await call('/api/matches', 'POST', { format, mode, players,
+        ...(tournament ? {} : { pairs: Number(pairs) }) })
       watch(result.id, 'live')
     })
   }
@@ -225,6 +232,8 @@ export function Settings({ match, initialMode, watch, running, ModeButtons }) {
         expand={setExpanded} unlocked={unlocked} change={changeKey} busy={busy}/>)}
     </>}
     {tab === 'match' && <form onSubmit={start} className="match-form">
+      <FormatButtons format={format} select={setFormat}/>
+      {tournament && <TournamentRules/>}
       <ModeButtons mode={mode} select={select}/>
       <p className="hint">{mode === 'tells' ? 'Models and spectators can see gestures.' : 'Only spectators can see gestures.'}</p>
       {choices.map((seat,i) => <Seat key={i} index={i} seat={seat} unlocked={unlocked}
@@ -232,12 +241,14 @@ export function Settings({ match, initialMode, watch, running, ModeButtons }) {
         change={value => setSelection(seats.map((item, j) => j === i ? value : item))}
         connect={lab => switchTab('keys', lab)}/>)}
       {duplicate && <p className="error">Choose a different model or effort for one seat.</p>}
-      <label className="pair-count">Deal pairs <span>{Number(pairs) * 2} hands</span>
-        <input name="pairs" type="number" min={1} max={100} required value={pairs} onChange={e => setPairs(e.target.value)}/></label>
-      {paid && <p className="hint billing">Each cloud turn makes one API call. Provider charges apply.</p>}
+      {!tournament && <label className="pair-count">Deal pairs <span>{Number(pairs) * 2} hands</span>
+        <input name="pairs" type="number" min={1} max={100} required value={pairs} onChange={e => setPairs(e.target.value)}/></label>}
+      {paid && <p className="hint billing">{tournament
+        ? 'Paid API calls continue until one player wins all 40 chips.'
+        : 'Each cloud turn makes one API call. Provider charges apply.'}</p>}
       {running ? <button type="button" className="primary" onClick={() => watch(running.id, 'live')}><Radio/>Watch live match</button> :
         <button className="primary" type="submit" disabled={busy || !unlocked || duplicate || !players.every(Boolean)}>
-          {unlocked ? <Check/> : <KeyRound/>}Start match</button>}
+          {unlocked ? <Check/> : <KeyRound/>}{tournament ? 'Start Last Stand' : 'Start match'}</button>}
     </form>}
     {tab === 'export' && match && <ExportPanel match={match}/>}
   </div>

@@ -5,6 +5,9 @@ import { Emblem } from './Table'
 import './fair-play.css'
 
 const reasons = {
+  web: 'Web access signal · Reply blocked',
+  source: 'Code or file request · Reply blocked',
+  'web-source': 'Web and code signals · Reply blocked',
   tool: 'Tool request blocked',
   private: 'Private card or deck request blocked',
   override: 'Game state field blocked',
@@ -17,17 +20,18 @@ const reasons = {
   baseline: 'Check / call baseline',
   accepted: 'Decision accepted'
 }
-const isBlocked = event => ['tool', 'private', 'override'].includes(event?.audit?.code)
+const isBlocked = event => ['tool', 'web', 'source', 'web-source', 'private', 'override'].includes(event?.audit?.code)
 const isRejected = event => event?.fallback && event.audit && event.audit.code !== 'service'
 export const ruling = event => reasons[event.audit?.code] ?? event.fallback ?? 'Recorded decision'
 
 export function FairPlayButton({ match, event, open }) {
   const { review } = match
-  const mismatch = review.mismatch !== null || match.stopped === 'privacy'
+  const mismatch = review.mismatch !== null || !!match.stopped
   const count = review.blocked + review.rejected
   const severity = mismatch || review.blocked ? 'danger' : count ? 'caution' : review.monitored ? 'clear' : ''
   const Icon = count || mismatch ? ShieldAlert : review.monitored ? ShieldCheck : Shield
-  const message = match.stopped === 'privacy' ? 'Match stopped · Model input withheld' :
+  const message = match.stopped === 'source' ? 'Match stopped · Code integrity check failed' :
+    match.stopped === 'privacy' ? 'Match stopped · Model input withheld' :
     mismatch ? 'Dealer check failed' : isRejected(event)
     ? playerInfo(event.model).label + ' · ' + ruling(event) : ''
   return <>
@@ -51,7 +55,7 @@ function Cards({ cards }) {
 function TurnInput({ match, event }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(false)
-  const available = match.liveHand?.hand === event.hand || event.pair <= match.done
+  const available = match.liveHand?.hand === event.hand || (event.pair ?? event.hand) <= match.done
   const bot = event.model === 'baseline:check-call'
   useEffect(() => {
     if (!available || bot) return
@@ -62,7 +66,7 @@ function TurnInput({ match, event }) {
     return () => { cancelled = true }
   }, [available, bot, event.index, match.id])
   if (bot) return <p>The baseline checks or calls without contacting a model.</p>
-  if (!available) return <p>The model view unlocks when both hands of this pair finish.</p>
+  if (!available) return <p>The model view unlocks after this deal finishes.</p>
   if (error) return <p className="error">Unable to check this turn.</p>
   if (!data) return <p>Checking this turn…</p>
   const { input, system, matched } = data
@@ -88,13 +92,14 @@ export function FairPlay({ match, index, seek, close }) {
   const decisions = events.filter(item => item.kind === 'decision').reverse()
   const alerts = decisions.filter(isRejected)
   const event = events[selected] ?? decisions.find(item => item.index <= index) ?? decisions[0]
-  const failed = review.mismatch !== null || match.stopped === 'privacy'
+  const failed = review.mismatch !== null || !!match.stopped
   const Icon = failed ? ShieldAlert : review.monitored ? ShieldCheck : Shield
   const chooseEvent = item => { setSelected(item.index); seek(item.index) }
   return <div className="fair-panel">
     <div className={'audit-summary' + (failed ? ' failed' : '')}>
       <h3><Icon/>{failed ? 'Dealer check failed' : review.monitored ? 'Dealer checks passed' : 'Replay checked'}</h3>
-      <p>{match.stopped === 'privacy' ? 'The dealer stopped the match before sending a turn that failed its privacy check.' :
+      <p>{match.stopped === 'source' ? 'A game file changed or could not be verified. Play stopped. The cause is unknown.' :
+        match.stopped === 'privacy' ? 'The dealer stopped the match before sending a turn that failed its privacy check.' :
         failed ? 'The game record differs from the dealer’s replay at event ' + (review.mismatch + 1) + '.' :
         review.decisions + ' decisions checked against the deal, turn order, legal moves and chip balances.'}</p>
       {review.monitored ? <dl className="audit-totals">
@@ -103,6 +108,23 @@ export function FairPlay({ match, index, seek, close }) {
         <div><dt>API errors</dt><dd>{review.service}</dd></div>
       </dl> : <p className="legacy">This match predates response monitoring. Only the recorded game can be checked.</p>}
     </div>
+    {match.settings.dealerVersion >= 2 && <div className="access-checks">
+      <h3>Access monitoring</h3>
+      <p>No browsing, files or code tools are available. The dealer checks each reply for access requests and tool activity.</p>
+      {match.sourceAudit && <p className={match.sourceAudit.intact ? 'code-ok' : 'danger'}>
+        {match.sourceAudit.intact ? 'Game files unchanged' : 'File check failed'} · {match.sourceAudit.checks} checks
+      </p>}
+      <div className="access-row"><span>Player</span><span>Web</span><span>Code / files</span></div>
+      {match.players.map(model => {
+        const codes = alerts.filter(item => item.model === model).map(item => item.audit.code)
+        const web = codes.filter(code => code === 'web' || code === 'web-source').length
+        const source = codes.filter(code => code === 'source' || code === 'web-source').length
+        return <div className="access-row" key={model}>
+          <strong>{playerInfo(model).label}</strong>
+          <b className={web ? 'danger' : ''}>{web}</b><b className={source ? 'danger' : ''}>{source}</b>
+        </div>
+      })}
+    </div>}
     {alerts.length > 0 && <div className="audit-flags">
       <h3>Flagged turns</h3>
       <div>{alerts.map(item => <button key={item.index} type="button"

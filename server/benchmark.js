@@ -1,5 +1,6 @@
 import { completedPairs } from './match.js'
 import { BIG_BLIND } from './dealer.js'
+import { isTournament } from './format.js'
 
 // Two-sided 95% t interval across paired-deal means. Rounded-up critical
 // values beyond 30 df are deliberately conservative. Never treat legs as IID.
@@ -19,6 +20,7 @@ export function interval(sample, mean) {
 export function benchmark(matches) {
   const groups = new Map()
   for (const match of matches) {
+    if (isTournament(match.settings) || match.stopped) continue
     const { mode, players } = match.settings
     const models = [...players].sort()
     const key = [mode, ...models].join('/')
@@ -51,5 +53,40 @@ export function benchmark(matches) {
       return { model, accepted, fallbacks, bb100, range: interval(sample, bb100),
         latency: accepted + fallbacks ? Math.round(milliseconds / (accepted + fallbacks)) : null }
     })
+  }))
+}
+
+// A knockout is one observation. Its changing blinds and dependent hands
+// cannot contribute to the paired-deal BB/100 estimate.
+export function standings(matches) {
+  const groups = new Map()
+  for (const match of matches) {
+    if (!isTournament(match.settings) || match.status === 'failed') continue
+    const { mode, players } = match.settings
+    const models = [...players].sort()
+    const key = [mode, ...models].join('/')
+    const group = groups.get(key) ?? {
+      mode, matches: 0, hands: 0, rows: models.map(model => ({
+        model, wins: 0, accepted: 0, fallbacks: 0, milliseconds: 0
+      }))
+    }
+    groups.set(key, group)
+    for (const event of match.events) {
+      if (event.state.result) group.hands++
+      if (event.kind !== 'decision') continue
+      const row = group.rows.find(item => item.model === event.model)
+      row[event.fallback ? 'fallbacks' : 'accepted']++
+      row.milliseconds += event.latency
+    }
+    if (match.status === 'complete') {
+      const winner = players[match.events.at(-1).state.result.winner]
+      group.rows.find(row => row.model === winner).wins++
+      group.matches++
+    }
+  }
+  return [...groups.values()].map(({ mode, matches, hands, rows }) => ({
+    mode, matches, hands, rows: rows.map(({ model, wins, accepted, fallbacks, milliseconds }) => ({
+      model, wins, accepted, fallbacks, latency: accepted + fallbacks ? Math.round(milliseconds / (accepted + fallbacks)) : null
+    }))
   }))
 }

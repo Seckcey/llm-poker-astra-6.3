@@ -37,6 +37,7 @@ export const modes = { poker: 'Poker', tells: 'Poker + Tells' }
 
 export function actionLabel(event) {
   const { action, to, amount } = event.move
+  if (action === 'all-in' && event.state.stacks[event.seat] > 0) return 'Covers ' + to
   return {
     bet: 'Bet ' + to, raise: 'Raise ' + to, 'all-in': 'All-in ' + to,
     call: 'Call ' + amount, check: 'Check', fold: 'Fold'
@@ -46,21 +47,23 @@ export function actionLabel(event) {
 export function playerStatus(event, seat) {
   const { state, kind, move } = event
   if (state.result) {
+    if (state.hand && state.stacks.includes(0)) return state.stacks[seat] ? 'Winner' : 'Out'
     if (state.result.winner === null) return 'Split'
     if (state.result.winner === seat) return 'Won ' + state.result.pot
     return state.result.reason === 'Fold' ? 'Fold' : 'Lost'
   }
   if (state.actor === seat) return 'To act'
   if (seat === event.seat) return move.action === 'call' && state.stacks[seat] === 0 ? 'All-in' : actionLabel(event)
-  if (kind === 'blinds') return 'Blind 2'
   if (!state.stacks[seat]) return 'All-in'
+  if (kind === 'blinds') return 'Blind ' + state.bets[seat]
+  if (state.stacks.includes(0) && state.actor === null) return 'Covered'
   if (state.bets[seat]) return 'In ' + state.bets[seat]
   return 'Waiting'
 }
 
 export function eventLabel(event) {
   const { state, seats, model, kind, gesture } = event
-  if (kind === 'blinds') return 'Blinds posted · 1 / 2'
+  if (kind === 'blinds') return 'Blinds posted · ' + (state.button === 1 ? [...state.bets].reverse() : state.bets).join(' / ')
   if (kind === 'street') return state.street
   if (kind === 'showdown') {
     const { winner, ranks, pot } = state.result

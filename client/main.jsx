@@ -7,6 +7,7 @@ import { getJson, gestures, highlight } from './game'
 import './styles.css'
 import './table.css'
 import './panels.css'
+import './tournament.css'
 
 const params = new URLSearchParams(location.search)
 const collection = '/api/matches'
@@ -40,7 +41,7 @@ function App() {
       setIndex(Math.max(0, Math.min(data.events.length - 1, first)))
       setPlaying(live && data.status === 'running')
       setMatch(data)
-      setReveal(live)
+      setReveal(live || data.format === 'last-stand')
       setHoleCards(null)
       setMatches(list => [data, ...list.filter(m => m.id !== id)].sort((a,b) => b.created.localeCompare(a.created)))
     } catch (err) {
@@ -91,6 +92,9 @@ function App() {
           from += data.events.length
           setMatch(previous => previous?.id !== data.id ? previous :
             { ...data, events: [...previous.events, ...data.events] })
+        } else if (data.sourceAudit) {
+          setMatch(previous => previous?.id === data.id && previous.sourceAudit?.checks !== data.sourceAudit.checks
+            ? { ...previous, sourceAudit: data.sourceAudit } : previous)
         }
         setError('')
         if (data.status !== 'running') return
@@ -115,18 +119,19 @@ function App() {
   }, [index, playing, speed, head, running])
 
   const liveCards = event && match.liveHand?.hand === event.hand ? match.liveHand.holes : null
-  const allowCards = !!event && (!!liveCards || event.pair <= match.done)
+  const dealKey = event?.pair ?? event?.hand
+  const tournament = match?.format === 'last-stand'
+  const allowCards = !!event && (!!liveCards || dealKey <= match.done)
   const visibleCards = reveal && allowCards
-    ? liveCards ?? (holeCards?.pair === event.pair ? holeCards.cards : null) : null
+    ? liveCards ?? (holeCards?.dealKey === dealKey ? holeCards.cards : null) : null
   useEffect(() => {
     if (!reveal || !allowCards || liveCards) return
     let cancelled = false
-    const pair = event.pair
-    getJson(collection + '/' + match.id + '/reveal?pair=' + pair)
-      .then(cards => { if (!cancelled) setHoleCards({ pair, cards }) })
+    getJson(collection + '/' + match.id + '/reveal?' + (tournament ? 'hand=' : 'pair=') + dealKey)
+      .then(cards => { if (!cancelled) setHoleCards({ dealKey, cards }) })
       .catch(err => { if (!cancelled) { setError(err.message); setReveal(false) } })
     return () => { cancelled = true }
-  }, [match?.id, event?.pair, reveal, allowCards, !!liveCards])
+  }, [match?.id, dealKey, tournament, reveal, allowCards, !!liveCards])
 
   useEffect(() => {
     if (event) history.replaceState(null, '', '?match=' + match.id + (playing ? '' : '&event=' + index))
@@ -140,12 +145,12 @@ function App() {
     if (!running && index === head && !playing) seek(0, true)
     else setPlaying(!playing)
   }
-  function open(name, mode) {
-    setPanel({ name, mode })
+  function open(name, mode, format) {
+    setPanel({ name, mode, format })
     if (name !== 'log') getJson(collection).then(setMatches).catch(() => {})
   }
   function selectMode(mode) {
-    const selected = matches.find(m => m.mode === mode)
+    const selected = matches.find(m => m.mode === mode && m.format === match?.format) ?? matches.find(m => m.mode === mode)
     if (selected) watch(selected.id)
     else open('matches', mode)
   }

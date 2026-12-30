@@ -32,6 +32,7 @@ export function Controls({ match, index, playing, speed, onSpeed, seek, toggle, 
   const head = events.length - 1
   const event = events[index]
   const running = status === 'running'
+  const tournament = match.format === 'last-stand'
   const behind = running && (!playing || index < head)
   const progress = 100 * index / Math.max(1, head)
   const hands = events.filter(e => e.kind === 'blinds')
@@ -46,10 +47,10 @@ export function Controls({ match, index, playing, speed, onSpeed, seek, toggle, 
           <button title="Replay from start" className="replay" onClick={() => seek(0, true)}><RotateCcw/>Replay</button>}
         <i className="divider"/>
         <label className="selector hand">
-          Hand {event.hand} / {pairs * 2}<ChevronDown/>
+          Hand {event.hand}{tournament ? (running ? '' : ' / ' + match.hands) : ' / ' + pairs * 2}<ChevronDown/>
           <select value={hands[event.hand - 1].index} onChange={e => seek(+e.target.value)} aria-label="Choose hand">
             {hands.map(e => <option key={e.hand} value={e.index}>
-              Hand {e.hand} · Pair {e.pair}{e.hand % 2 ? ' A' : ' B'}
+              Hand {e.hand} · {tournament ? 'Blinds ' + e.state.blinds.join('/') : 'Pair ' + e.pair + (e.hand % 2 ? ' A' : ' B')}
             </option>)}
           </select>
         </label>
@@ -69,7 +70,7 @@ export function Controls({ match, index, playing, speed, onSpeed, seek, toggle, 
       </div>
       <div className="group tools">
         <button className="outline" disabled={!canReveal} aria-pressed={reveal}
-          title={canReveal ? 'Show or hide both players’ cards' : 'Replay unlocks after both hands of this pair finish'}
+          title={canReveal ? 'Show or hide both players’ cards' : tournament ? 'Replay unlocks after this hand' : 'Replay unlocks after both hands of this pair finish'}
           onClick={onReveal}>{reveal ? <EyeOff/> : <Eye/>}{reveal ? 'Hide' : 'Reveal'}</button>
         <FairPlayButton match={match} event={event} open={open}/>
         <button className="outline" onClick={() => open('log')}><List/>Hand log</button>

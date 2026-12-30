@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { act, advance, deal, legalMoves, startHand } from './dealer.js'
-import { GESTURES, PLAYERS, turnInput } from './players.js'
+import { act, advance, legalMoves, LAST_STAND_STACK, LEVELS, HANDS_PER_LEVEL } from './dealer.js'
+import { dealForHand, finished, isTournament, openingState } from './format.js'
+import { GESTURES, PLAYERS, turnInput, LAST_STAND_SYSTEM } from './players.js'
 import { blocked, rejected } from './guard.js'
 
 export function promptDigest(system, input) {
@@ -22,17 +23,21 @@ function verifyEvent(check, event, settings) {
   const { report, state } = check
   const starting = !state || state.result
   const hand = starting ? check.hand + 1 : check.hand
-  const pair = Math.ceil(hand / 2)
-  const seats = hand % 2 ? settings.players : [...settings.players].reverse()
+  const tournament = isTournament(settings)
+  const pair = tournament ? undefined : Math.ceil(hand / 2)
+  const seats = tournament || hand % 2 ? settings.players : [...settings.players].reverse()
   if (event.index !== check.next || event.hand !== hand || event.pair !== pair ||
-      pair > settings.pairs || !isDeepStrictEqual(event.seats, seats)) return false
+      (!tournament && pair > settings.pairs) || !isDeepStrictEqual(event.seats, seats)) return false
   let expected
   if (starting) {
-    if (event.kind !== 'blinds') return false
-    check.cards = deal(settings.seed, pair)
+    if (event.kind !== 'blinds' || finished(settings, check.hand, state)) return false
+    if (tournament && (settings.stack !== LAST_STAND_STACK || ![0,1].includes(settings.firstButton) ||
+      settings.handsPerLevel !== HANDS_PER_LEVEL || !isDeepStrictEqual(settings.levels, LEVELS) ||
+      settings.systemPrompt !== LAST_STAND_SYSTEM || !report.monitored)) return false
+    check.cards = dealForHand(settings, hand)
     check.hand = hand
     check.history = []
-    expected = startHand()
+    expected = openingState(settings, hand, state)
   } else if (state.actor === null) {
     expected = advance(state, check.cards)
     if (event.kind !== (expected.result ? 'showdown' : 'street')) return false
@@ -66,6 +71,8 @@ function verifyEvent(check, event, settings) {
     check.history.push(event)
   }
   if (!isDeepStrictEqual(event.state, expected)) return false
+  if (tournament && (expected.pot + expected.stacks[0] + expected.stacks[1] !== 2 * LAST_STAND_STACK ||
+    expected.stacks.some(stack => !Number.isInteger(stack) || stack < 0))) return false
   check.state = expected
   check.next++
   return true
@@ -88,7 +95,7 @@ export function reviewMatch(match) {
           break
         }
       }
-      if (match.status === 'complete' && (check.hand !== 2 * match.settings.pairs || !check.state?.result)) {
+      if (match.status === 'complete' && !finished(match.settings, check.hand, check.state)) {
         report.mismatch ??= check.next
       }
     } catch {
@@ -104,12 +111,12 @@ export function inspectTurn(match, index) {
   if (event?.kind !== 'decision' || event.model === PLAYERS[2]) return null
   const report = reviewMatch(match)
   if (report.mismatch !== null) return null
-  const { hand, pair } = event
+  const { hand } = event
   let first = index
   while (first > 0 && match.events[first - 1].hand === hand) first--
   const history = match.events.slice(first, index)
   const { settings } = match
-  const input = turnInput(history.at(-1).state, deal(settings.seed, pair).holes, settings.mode, history)
+  const input = turnInput(history.at(-1).state, dealForHand(settings, hand).holes, settings.mode, history)
   const digest = promptDigest(settings.systemPrompt, input)
   return { index, input, system: settings.systemPrompt, matched: event.audit?.inputDigest === digest }
 }

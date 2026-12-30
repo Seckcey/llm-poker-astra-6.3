@@ -2,12 +2,14 @@ import { createServer } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import { createMatch, play, publicMatch, liveHand, revealPair, summary } from './match.js'
+import { createMatch, play, publicMatch, liveHand, revealPair, revealHand, summary } from './match.js'
+import { isTournament } from './format.js'
 import { inspectTurn } from './review.js'
-import { benchmark } from './benchmark.js'
+import { benchmark, standings } from './benchmark.js'
 import { PLAYERS, choose } from './players.js'
 import { LABS, LabError } from './catalog.js'
 import { openLabs } from './credentials.js'
+import { monitorSource } from './source-check.js'
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }
@@ -18,7 +20,7 @@ async function loadMatches(directories) {
     for (const name of await readdir(directory)) {
       if (!name.endsWith('.json')) continue
       const match = JSON.parse(await readFile(join(directory, name), 'utf8'))
-      if (match.status === 'complete') saved.set(match.id, match)
+      if (match.status === 'complete' || (match.status === 'failed' && match.stopped === 'source')) saved.set(match.id, match)
     }
   }
   return saved
@@ -41,7 +43,8 @@ async function readSettings(req) {
   return value
 }
 
-export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, pace, request = fetch, cloudRequest = fetch, configured }) {
+export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, pace, bridge = false,
+  request = fetch, cloudRequest = fetch, configured, codeCheck }) {
   await mkdir(dataDir, { recursive: true })
   const labs = await openLabs({ dataDir, controller: key, configured, request: cloudRequest })
   const failures = new Map()
@@ -50,15 +53,21 @@ export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, p
   let scores
   const ordered = () => [...matches.values()].sort((a, b) => b.created.localeCompare(a.created))
   async function run(match, cloud) {
+    const monitor = codeCheck && monitorSource(match, codeCheck)
+    const archive = () => writeFile(join(dataDir, match.id + '.json'), JSON.stringify(match), { flag: 'wx', mode: 0o600 })
     try {
-      await play(match, { ollama, pace, decide: args => choose({ ...args, request, cloud }), onEvent: event => {
-        if (event?.state.result) scores = undefined
-      } })
-      await writeFile(join(dataDir, match.id + '.json'), JSON.stringify(match), { flag: 'wx', mode: 0o600 })
+      await play(match, { ollama, pace, checkSource: monitor?.check,
+        decide: args => choose({ ...args, request, cloud, stopSignal: monitor?.signal }),
+        onEvent: event => { if (event?.state.result) scores = undefined }
+      })
+      monitor?.close()
+      await archive()
     } catch {
       console.error('Match or archive failed for', match.id)
       match.status = 'failed'
+      if (match.stopped === 'source') await archive().catch(() => console.error('Alert archive failed for', match.id))
     } finally {
+      monitor?.close()
       busy = false
       scores = undefined
     }
@@ -105,17 +114,22 @@ export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, p
         try {
           match = createMatch(payload, timeoutMs)
         } catch {
-          return fail(400, 'Choose a mode, two different players and 1 to 100 pairs.')
+          return fail(400, 'Choose a game type, two different players and valid match settings.')
         }
         if (busy) return fail(409, 'A match is already running.')
+        if (codeCheck && !codeCheck()) return fail(503, 'Application code changed. The table is offline pending review.')
         busy = true
         try {
           cloud = await labs.prepare(match.settings.players)
           const models = match.settings.players.filter(p => PLAYERS.slice(0, 2).includes(p))
           if (models.length) {
-            const available = (await (await request(ollama + '/api/tags', {
-              signal: AbortSignal.timeout(9000)
-            })).json()).models
+            const inventory = await (await request(ollama + '/api/tags', {
+              redirect: 'error', signal: AbortSignal.timeout(9000)
+            })).json()
+            if (bridge && isTournament(match.settings) && inventory.lastStand !== true) {
+              throw new LabError(503, 'Update the external Ollama worker before starting Last Stand.')
+            }
+            const available = inventory.models
             if (models.some(model => !available.some(item => item.name === model))) throw new Error()
             match.settings.modelDigests = Object.fromEntries(available.filter(m => models.includes(m.name))
               .map(m => [m.name, m.digest]))
@@ -134,26 +148,29 @@ export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, p
       if (pathname === '/health') return send(200, { status: 'ok' })
       if (pathname === '/api/matches') return send(200, ordered().map(summary))
       if (pathname === '/api/benchmark') return send(200, scores ??= benchmark(ordered()))
-      const route = pathname.match(/^\/api\/matches\/([a-f0-9-]+)(?:\/(reveal|export|benchmark|turn|live))?$/)
+      if (pathname === '/api/standings') return send(200, standings(ordered()))
+      const route = pathname.match(/^\/api\/matches\/([a-f0-9-]+)(?:\/(reveal|export|benchmark|standings|turn|live))?$/)
       if (route) {
         const match = matches.get(route[1])
         if (!match) return fail(404, 'Match not found.')
         if (route[2] === 'benchmark') return send(200, benchmark([match]))
+        if (route[2] === 'standings') return send(200, standings([match]))
         if (route[2] === 'turn') {
           const raw = searchParams.get('event')
           if (!/^\d{1,8}$/.test(raw ?? '')) return fail(400, 'Invalid turn index.')
           const index = Number(raw)
           const event = match.events[index]
           if (event?.kind !== 'decision') return fail(404, 'No decision at this event.')
-          if (event.hand !== liveHand(match)?.hand && !revealPair(match, event.pair)) {
-            return fail(403, 'This replay is available after both hands finish.')
+          if (event.hand !== liveHand(match)?.hand && !revealPair(match, event.pair) && !revealHand(match, event.hand)) {
+            return fail(403, 'This turn is still locked for replay.')
           }
           const turn = inspectTurn(match, index)
           return turn ? send(200, turn) : fail(409, 'No verified model view for this event.')
         }
         if (route[2] === 'reveal') {
-          const cards = revealPair(match, Number(searchParams.get('pair')))
-          return cards ? send(200, cards) : fail(403, 'Both hands must finish before replay reveal.')
+          const cards = isTournament(match.settings) ? revealHand(match, Number(searchParams.get('hand')))
+            : revealPair(match, Number(searchParams.get('pair')))
+          return cards ? send(200, cards) : fail(403, 'This deal is still locked for replay.')
         }
         if (route[2] === 'export') {
           res.setHeader('Content-Disposition', 'attachment; filename="model-poker-' + match.id + '.json"')

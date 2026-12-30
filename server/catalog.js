@@ -81,7 +81,7 @@ function playable(provider, id, model) {
   if (/image|imagine|audio|realtime|tts|video|embedding|whisper|search|moderation|transcri|live-|robotics|banana|computer-use|deep-research|chat-latest|instruct|vision-preview|reconstruct|music|speech|agentic-search/.test(id)) return false
   if (provider === 'openai') return /^(gpt-(?:4o|4\.1|[5-9])|o[134])/.test(id)
   if (provider === 'anthropic') return id.startsWith('claude-')
-  if (provider === 'xai') return id.startsWith('grok-')
+  if (provider === 'xai') return id.startsWith('grok-') && !id.includes('multi-agent')
   return id.startsWith('gemini-') && (!model.supportedGenerationMethods?.length ||
     model.supportedGenerationMethods.some(method => ['generateContent', 'createInteraction', 'interactions'].includes(method)))
 }

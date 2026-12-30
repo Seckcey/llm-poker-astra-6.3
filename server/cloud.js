@@ -1,5 +1,5 @@
 import { LABS, authHeaders } from './catalog.js'
-import { blockedTool, hasToolRequest, parseDecision } from './guard.js'
+import { blockedTool, toolSignal, parseDecision } from './guard.js'
 
 export const CLOUD_OUTPUT_LIMIT = 8192
 export const THINKING_BUDGET = { none: 0, low: 512, medium: 2048, high: 6144 }
@@ -53,14 +53,15 @@ function buildRequest({ provider, model, effort }, metadata, system, input) {
       body: {
         model, store: false, input: prompt, system_instruction: system,
         response_format: { type: 'text', mime_type: 'application/json', schema },
-        generation_config: { max_output_tokens: CLOUD_OUTPUT_LIMIT, ...(explicit ? { thinking_level: effort } : {}) }
+        generation_config: { max_output_tokens: CLOUD_OUTPUT_LIMIT, tool_choice: 'none',
+          ...(explicit ? { thinking_level: effort } : {}) }
       }
     }
   }
   return {
     endpoint: '/responses',
     body: {
-      model, store: false, max_output_tokens: CLOUD_OUTPUT_LIMIT,
+      model, store: false, max_output_tokens: CLOUD_OUTPUT_LIMIT, tool_choice: 'none',
       input: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
       ...(explicit ? { reasoning: { effort } } : {}),
       ...(metadata.structured ? {
@@ -95,7 +96,8 @@ export async function cloudDecision(connection, system, input, signal, request) 
     })
     if (!response.ok) return { cause: name + ' HTTP ' + response.status }
     const data = await response.json()
-    if (hasToolRequest(data)) return blockedTool()
+    const signalCode = toolSignal(data)
+    if (signalCode) return blockedTool(signalCode)
     if (data.status === 'incomplete' || data.stop_reason === 'max_tokens' ||
         data.candidates?.[0]?.finishReason === 'MAX_TOKENS') return { cause: name + ' output limit' }
     const parts = answerParts(spec.provider, data)

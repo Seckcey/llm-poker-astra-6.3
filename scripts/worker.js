@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { PLAYERS, SYSTEM, GESTURES } from '../server/players.js'
-import { hasToolRequest } from '../server/guard.js'
+import { PLAYERS, SYSTEM, LAST_STAND_SYSTEM, GESTURES } from '../server/players.js'
+import { toolSignal } from '../server/guard.js'
 
 const [host, address, alias] = process.argv.slice(2)
 if (!host || ![host, address, alias].filter(Boolean).every(s => /^[\w][\w.@-]*$/.test(s))) {
@@ -18,24 +18,26 @@ const local = 'http://127.0.0.1:11434'
 // Never forward arbitrary Ollama paths, options, models or tools.
 async function answer({ path, payload }) {
   if (path === '/api/tags') {
-    const result = await (await fetch(local + '/api/tags', { signal: AbortSignal.timeout(6000) })).json()
-    return { models: result.models.filter(m => PLAYERS.slice(0,2).includes(m.name))
+    const result = await (await fetch(local + '/api/tags', { redirect: 'error', signal: AbortSignal.timeout(6000) })).json()
+    return { lastStand: true, models: result.models.filter(m => PLAYERS.slice(0,2).includes(m.name))
       .map(({ name, digest }) => ({ name, digest })) }
   }
   if (path !== '/api/chat' || !PLAYERS.slice(0, 2).includes(payload.model)) throw new Error()
   const input = payload.messages[1].content
   if (typeof input !== 'string' || input.length > 6000) throw new Error()
-  const actions = JSON.parse(input).legalActions
+  const { legalActions: actions, lastStand } = JSON.parse(input)
+  const system = lastStand ? LAST_STAND_SYSTEM : SYSTEM
+  if (payload.messages[0].content !== system) throw new Error()
   if (!Array.isArray(actions) || actions.length > 6 ||
     actions.some(a => !/^(?:fold|check|call|(?:bet|raise|all-in)_to_\d{1,3})$/.test(a))) throw new Error()
   const seed = payload.options.seed
   if (!Number.isSafeInteger(seed)) throw new Error()
   const response = await fetch(local + '/api/chat', {
-    method: 'POST', signal: AbortSignal.timeout(60000),
+    method: 'POST', signal: AbortSignal.timeout(60000), redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: payload.model, stream: false, keep_alive: '2m',
-      messages: [{role:'system', content:SYSTEM}, {role:'user', content:input}],
+      messages: [{role:'system', content:system}, {role:'user', content:input}],
       format: {type:'object', additionalProperties:false, required:['action','gesture'], properties:{
         action: {type:'string', enum:actions}, gesture:{type:'string',enum:GESTURES}
       }},
@@ -44,7 +46,8 @@ async function answer({ path, payload }) {
   })
   if (!response.ok) throw new Error()
   const result = await response.json()
-  if (hasToolRequest(result)) return { blockedTool: true }
+  const blockedTool = toolSignal(result)
+  if (blockedTool) return { blockedTool }
   return { message: { content: result.message.content } }
 }
 

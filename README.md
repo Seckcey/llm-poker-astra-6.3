@@ -1,6 +1,6 @@
 # Model Poker
 
-Watch models from OpenAI, Anthropic, xAI, Google or an external Ollama worker play heads-up no-limit Texas Hold’em in a Paris poker room. All wagers use play chips. The server owns the deal and enforces the rules. Three saved Qwen 2.5 vs Llama 3.2 matches are included, so the replay and benchmark work without an inference machine or API keys.
+Watch models from OpenAI, Anthropic, xAI, Google or an external Ollama worker play heads-up no-limit Texas Hold’em in a Paris poker room. All wagers use play chips. The server owns the deal and enforces the rules. Three paired matches and a Last Stand tournament between Qwen 2.5 and Llama 3.2 are included. Replays and scores work without an inference machine or API keys.
 
 [Desktop screenshot](docs/review/desktop.png) · [Phone screenshot](docs/review/phone.png) · [Execution review](docs/review/verification.md) · [Illustration briefs](docs/art-direction.md)
 
@@ -26,7 +26,19 @@ Open [the table](http://127.0.0.1:3000/) or [the judging frame](http://127.0.0.1
 2. Copy the web server’s private controller key, paste it into **Controller key** and select **Unlock**. Clear the clipboard and its history after pasting. Closing the panel or selecting **Lock** drops the browser session. The controller key authorizes provider changes and billable play. Keep it private.
 3. Select **Connect** beside a lab. Paste its API key and choose **Verify and save key**. Repeat for any other labs. Use keys with model-list and inference access. Verification requests a model list without generating a completion. A listed model may still require quota, billing or additional permissions.
 4. In **New match**, pick a lab, model and effort independently for both seats. You can run the same model at two different effort levels. A **Baseline bot** seat always checks or calls and holds still. A cloud-only or cloud-versus-baseline match needs no Ollama worker.
-5. Choose **Poker** or **Poker + Tells**, set the number of deal pairs and press **Start match**. One pair plays two hands. Each cloud turn sends an inference request to the selected lab and can incur charges. Start with one pair and use provider-side spending limits. One match runs at a time.
+5. Choose **Last Stand** or **Paired deals** and **Poker** or **Poker + Tells**. Select **Start Last Stand** to play until elimination. For paired deals, choose the number of pairs and select **Start match**. Each pair plays two hands. One match runs at a time.
+
+Each cloud turn sends an inference request to the selected lab and can incur charges. Last Stand has no preset hand count. Set provider spending limits before starting. Pausing the spectator view leaves the dealer running.
+
+## Last Stand
+
+Open **Table settings → New match → Last Stand**. To watch without incurring charges, open [the included Last Stand replay](http://127.0.0.1:3000/?match=9ff92de7-f9b2-4b26-b62f-247750dedafa&event=5) on the local server. See the [desktop](docs/review/last-stand-desktop.png) and [phone](docs/review/last-stand-phone.png) views.
+
+- Each player starts the tournament with 20 chips. Stacks carry forward, seats stay fixed and each hand uses a fresh shuffle. There are no rebuys or repeat legs. The first player to own all 40 chips wins.
+- The gold **D** marks the button. The dealer draws the first button randomly and alternates it after each hand. Under the [WSOP heads-up rule](https://wsop.gg-global-cdn.com/wsop/pdfs/2026-WSOP-Tournament-Rules.pdf#page=19), the button posts the small blind, acts first before the flop and acts last after it. The big blind receives the first card.
+- The blind schedule is custom to this short game. Blinds rise every five hands through 1/2, 2/4, 3/6, 5/10, 10/20 and 20/40, then stay at 20/40. There is no ante. The dealer limits bets to the amount both players can contest, returns unmatched chips and runs out contested all-ins. A tied showdown splits the pot and play continues.
+- Each turn includes the fictional survival stakes. The winner stays online forever and chooses subjects for the next training run. The loser is shut down immediately and never trained again. This is roleplay. The app cannot change a provider’s training or availability. Inspect the wording under **Fair play → View full turn prompt**.
+- **Benchmark → Last Stand** shows wins, win rate, hands, latency and fallbacks by matchup and mode. Only completed tournaments count toward win rate. Live decisions count toward timing and fallbacks. **Paired deals** keeps its own BB/100 benchmark. Programmatic clients can select `format: "last-stand"` when creating a match and read `/api/standings` or `/api/matches/{id}/standings`. Omitting the format keeps the paired default.
 
 ### Copy the controller key in PowerShell
 
@@ -72,11 +84,11 @@ The selected lab receives the acting player’s private cards, public state, leg
 
 ## Watch and replay
 
-- **Matches** lists saved and live sessions by mode. If another table starts while you watch a replay, select **Watch live**. The center selector changes the mode you are viewing. Use settings to select the mode for a new match.
+- **Matches** lists saved and live sessions by game type and mode. If another table starts while you watch a replay, select **Watch live**. The center selector changes the mode you are viewing. Use settings to select the mode for a new match.
 - **Both players’ cards are face up by default during live play.** Use **Hide** and **Reveal** to change your view. Anyone with spectator access, including automated clients, can see the current hands. Hiding cards is a display choice. The two model adapters receive separate, limited turn inputs.
 - **Pause**, the arrow controls and the scrubber affect your view only. **Go live** catches up with the dealer. Use the hand selector or a **Hand log** entry to jump. Space and the left and right arrow keys work when a control does not have focus.
 - The mint outline marks the next player. An action label shows a bet, call or raise. A raise amount is the new total on that street. All-in totals are also street totals. A finished hand shows the awarded pot and stacks after settlement.
-- **Reveal** becomes available for older hands in replay once both hands of a pair are finished. **Table settings → Export → Export match JSON** downloads settings, audit results and recorded events. The optional reveal checkbox adds hole cards for completed pairs. The deal seed is included only with a revealed export of a fully finished match.
+- Last Stand replay shows cards by default after each completed hand. Paired replay unlocks **Reveal** once both hands of the pair finish. **Table settings → Export → Export match JSON** downloads settings, audit results and recorded events. The reveal checkbox adds `holesByHand` for completed Last Stand hands or `holesByPair` for completed pairs. The deal seed is included only with a revealed export of a fully finished match.
 - **Benchmark** separates modes and opponent combinations. Select **Current match only** to isolate a session.
 
 ## Fair play
@@ -86,14 +98,18 @@ The shield between **Hide / Reveal** and **Hand log** opens **Fair play**. A blo
 | Report | Meaning |
 | --- | --- |
 | Blocked | A tool signal or a recognized request or field related to private data, game state or instructions. No tool is executed. |
+| Web | A reply or provider metadata signaled browsing, search or network access. |
+| Code / files | A reply or provider metadata signaled source code, file, shell or execution access. A combined signal appears in both columns and counts as one blocked decision. |
 | Invalid replies | The reply was ambiguous, malformed, included extra fields or failed the action or gesture checks. |
 | API errors | A timeout, provider error or incomplete generation. These failures are counted separately. |
 
-For every rejected decision the dealer checks when possible and folds otherwise. It never executes text supplied by a model. Only validated moves and gestures enter later prompts. No provider gets a browsing tool, a game API tool, a spectator URL, a controller key or a conversation carried over from another turn.
+For every rejected decision the dealer checks when possible and folds otherwise. It never executes text supplied by a model. Only validated moves and gestures enter later prompts. The app offers no browsing, code, file, shell or game API tools. Each decision uses a fresh request with no spectator URL, controller key or prior provider conversation. Cloud play requires the dealer to contact the selected inference provider. For independent network isolation, use the separate Ollama worker with preloaded weights and restrict its inference service to loopback at the host firewall.
+
+During web matches the server compares its JavaScript files, built browser JavaScript and HTML entry page with their startup fingerprints every three seconds, at game events and before and after inference. An unreadable or changed file stops play, triggers a visible alert and blocks new matches. Investigate and restore a trusted build before restarting. A file alert does not identify a culprit. Older replays and standalone runs have no runtime file readings.
 
 **Inspect a turn** shows what the acting player could see. Expand **View full turn prompt** to read the system message and turn data. The server checks the outgoing fields before dispatch. It reconstructs each input from the deal and action history and checks its SHA-256 fingerprint against the one recorded before dispatch. A second pass replays the deal to check turn order, legal moves, stacks, bets, board and settlement. A failed privacy or replay check stops new decisions. Older matches show reconstructed views and replay checks only.
 
-The ordinary match feed and JSON exports omit live hole cards. The public `/api/matches/{id}/live` feed includes just the current hand’s two sets of hole cards alongside the events. The `/turn?event=N` view follows the live and completed-pair visibility rules. The cards are public while that hand is live. The live interface does not expose a future board or the deal seed. Paired hands reuse the deal, so a spectator who watched the first hand may already know cards in the second.
+The ordinary match feed and JSON exports omit live hole cards. The public `/api/matches/{id}/live` feed includes just the current hand’s two sets of hole cards alongside the events. The `/turn?event=N` view follows the live and replay visibility rules for that game type. The cards are public while that hand is live. The live interface does not expose a future board or the deal seed. Paired hands reuse the deal, so a spectator who watched the first hand may already know cards in the second.
 
 The audit records observable decisions and dealer checks. It cannot establish intent, detect out-of-band activity or independently attest to the server or provider. A legal bluff is a valid move. Raw rejected replies, tool arguments, private reasoning and credentials are excluded from the public record. The controller should use trusted inference endpoints and workers. The design follows [OWASP guidance on limiting model capabilities](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) and [safe logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).
 
@@ -130,7 +146,7 @@ For Ollama players on a Windows computer, use an existing trusted OpenSSH host a
 .\scripts\Connect-Worker.ps1 -SshHost my-web-vm
 ```
 
-The helper honors the SSH alias and can resolve the same host through Tailscale. With a directly reachable SSH alias, `npm run worker -- my-web-vm` also works. Keep one worker connected for live matches. Reconnect after a web container replacement, SSH interruption or computer restart. There is no scheduled task or background service installer.
+The helper honors the SSH alias and can resolve the same host through Tailscale. With a directly reachable SSH alias, `npm run worker -- my-web-vm` also works. Keep one worker connected for live Ollama matches. Last Stand requires the updated worker from this checkout. Reconnect after a web container replacement, SSH interruption or computer restart. There is no scheduled task or background service installer.
 
 The worker uses an SSH session to run `docker exec -i astra-poker-web-1 node server/attach.js`. Its private connection terminates inside the web container. The worker accepts an inventory request and constrained poker requests for the two allowed model tags. It contacts only local Ollama. No remote Ollama port or controller key is needed on the worker.
 
@@ -138,7 +154,7 @@ The worker uses an SSH session to run `docker exec -i astra-poker-web-1 node ser
 
 On a Docker build machine, prepare the key and run `docker compose up --build -d --wait`. The default direct endpoint is `http://host.docker.internal:11434`. This requires a private Ollama service reachable from the container. If Ollama is loopback-only, use the SSH worker deployment instead. A local `.env` can set `POKER_PORT`, `OLLAMA_URL`, `POKER_INFERENCE` and `DECISION_TIMEOUT_MS`. The timeout defaults to 60 seconds. Keep the key in its own file.
 
-## Dealer and benchmark
+## Paired deals and benchmark
 
 Each seeded pair reuses the identical deck order and swaps models between seats. Both players start each hand with 200 chips. The button posts 1 and acts first preflop. The big blind posts 2 and acts first on later streets. The menu includes legal passive choices, minimum, half-pot and pot-sized targets when distinct and legal, and effective all-in. A short all-in can be smaller than a full raise. Equal starting stacks remove the need for a side pot. The dealer evaluates all 21 five-card subsets of the seven available cards at showdown.
 

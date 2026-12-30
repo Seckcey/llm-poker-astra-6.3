@@ -2,6 +2,14 @@ import { createHash } from 'node:crypto'
 
 export const STACK = 200
 export const BIG_BLIND = 2
+export const LAST_STAND_STACK = 20
+export const HANDS_PER_LEVEL = 5
+export const LEVELS = [[1, 2], [2, 4], [3, 6], [5, 10], [10, 20], [20, 40]]
+
+export function blindsFor(hand) {
+  const level = Math.floor((hand - 1) / HANDS_PER_LEVEL)
+  return [...LEVELS[Math.min(level, LEVELS.length - 1)]]
+}
 export const STREETS = ['Preflop', 'Flop', 'Turn', 'River']
 const RANKS = '23456789TJQKA'
 const DECK = [...RANKS].flatMap(rank => [...'shdc'].map(suit => rank + suit))
@@ -10,20 +18,21 @@ const CATEGORIES = ['High card', 'One pair', 'Two pair', 'Three of a kind', 'Str
 
 // Fisher-Yates with rejection sampling. Neither the match seed nor a future card
 // is part of a turn prompt or a public event.
-export function deal(seed, pair) {
+export function deal(seed, dealNumber, button = 0) {
   const deck = [...DECK]
   let counter = 0
   for (let n = deck.length; n > 1; n--) {
     let value
     do {
-      value = createHash('sha256').update(JSON.stringify([seed, pair, counter++])).digest().readUInt32BE()
+      value = createHash('sha256').update(JSON.stringify([seed, dealNumber, counter++])).digest().readUInt32BE()
     } while (value >= 2 ** 32 - 2 ** 32 % n)
     const other = value % n
     ;[deck[n - 1], deck[other]] = [deck[other], deck[n - 1]]
   }
   // BB receives the first card. Burn one before each community street.
+  const holes = [[deck[1], deck[3]], [deck[0], deck[2]]]
   return {
-    holes: [[deck[1], deck[3]], [deck[0], deck[2]]],
+    holes: button === 0 ? holes : holes.reverse(),
     board: [deck[5], deck[6], deck[7], deck[9], deck[11]]
   }
 }
@@ -70,7 +79,25 @@ export function bestHand(cards) {
   return best
 }
 
-export function startHand() {
+export function startHand(tournament) {
+  if (tournament) {
+    const { hand, button, startingStacks } = tournament
+    if (![0,1].includes(button) || !Number.isInteger(hand) || hand < 1 || startingStacks.length !== 2 ||
+      startingStacks.some(stack => !Number.isInteger(stack) || stack < 1) ||
+      startingStacks[0] + startingStacks[1] !== 2 * LAST_STAND_STACK) throw new Error('Invalid tournament hand')
+    const blinds = blindsFor(hand)
+    const cap = Math.min(...startingStacks)
+    const bets = [0, 0]
+    // Return the uncontested portion of an oversized blind immediately.
+    bets[button] = Math.min(cap, blinds[0])
+    bets[1 - button] = Math.min(cap, blinds[1])
+    const pending = cap <= blinds[0] ? [] : cap <= blinds[1] ? [button] : [button, 1 - button]
+    return {
+      hand, button, startingStacks: [...startingStacks], blinds, street: 'Preflop', board: [],
+      stacks: startingStacks.map((stack, seat) => stack - bets[seat]), bets,
+      pot: bets[0] + bets[1], minIncrement: blinds[1], actor: pending[0] ?? null, pending, result: null
+    }
+  }
   return {
     street: 'Preflop', board: [], stacks: [STACK - 1, STACK - BIG_BLIND],
     bets: [1, BIG_BLIND], pot: 3, minIncrement: BIG_BLIND, actor: 0,
@@ -86,8 +113,8 @@ export function legalMoves(state) {
   const choices = price > 0
     ? [{ action: 'call', amount: price }, { action: 'fold' }]
     : [{ action: 'check' }]
-  // Equal resets mean the two effective street caps are always identical.
-  const cap = bets[actor] + stacks[actor]
+  // Heads-up play has no side pot. Only the amount both seats can cover is at risk.
+  const cap = Math.min(bets[0] + stacks[0], bets[1] + stacks[1])
   if (cap > high) {
     const min = high + minIncrement
     const action = high ? 'raise' : 'bet'
@@ -131,7 +158,7 @@ function award(state, winner, reason, ranks = null) {
     stacks[1] += pot / 2
   } else stacks[winner] += pot
   return { ...state, pending: [], actor: null, bets: [0, 0], pot: 0,
-    result: { pot, winner, reason, ranks, net: stacks.map(stack => stack - STACK) } }
+    result: { pot, winner, reason, ranks, net: stacks.map((stack, i) => stack - (state.startingStacks?.[i] ?? STACK)) } }
 }
 
 export function advance(state, cards) {
@@ -143,9 +170,10 @@ export function advance(state, cards) {
     const winner = delta === 0 ? null : delta > 0 ? 0 : 1
     return award(structuredClone(state), winner, 'Showdown', ranks.map(rank => rank.name))
   }
-  const pending = state.stacks.includes(0) ? [] : [1, 0]
+  const button = state.button ?? 0
+  const pending = state.stacks.includes(0) ? [] : [1 - button, button]
   return {
     ...state, street: STREETS[index + 1], board: cards.board.slice(0, 3 + index),
-    bets: [0, 0], minIncrement: BIG_BLIND, pending, actor: pending[0] ?? null
+    bets: [0, 0], minIncrement: state.blinds?.[1] ?? BIG_BLIND, pending, actor: pending[0] ?? null
   }
 }
