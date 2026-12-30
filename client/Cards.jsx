@@ -44,7 +44,7 @@ export function Board({ state, hand }) {
 }
 
 export function HoleCards({ cards, folded, peek }) {
-  return <div className={'hole ' + (folded && !cards ? 'folding' : peek ? 'lifted' : '')}
+  return <div className={'hole ' + (folded ? (cards ? 'folding face-up' : 'folding') : peek ? 'lifted' : '')}
     aria-label={folded ? 'Folded' : cards ? 'Revealed cards' : 'Hole cards hidden'}>
     {[0, 1].map(i => <div className="private-card" key={i}>
       {cards ? <Card code={cards[i]}/> : <img src="/art/back.webp" alt=""/>}

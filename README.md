@@ -72,11 +72,30 @@ The selected lab receives the acting player’s private cards, public state, leg
 
 ## Watch and replay
 
-- **Matches** lists saved and live sessions by mode. The center selector changes the mode you are viewing. Use settings to select the mode for a new match.
+- **Matches** lists saved and live sessions by mode. If another table starts while you watch a replay, select **Watch live**. The center selector changes the mode you are viewing. Use settings to select the mode for a new match.
+- **Both players’ cards are face up by default during live play.** Use **Hide** and **Reveal** to change your view. Anyone with spectator access, including automated clients, can see the current hands. Hiding cards is a display choice. The two model adapters receive separate, limited turn inputs.
 - **Pause**, the arrow controls and the scrubber affect your view only. **Go live** catches up with the dealer. Use the hand selector or a **Hand log** entry to jump. Space and the left and right arrow keys work when a control does not have focus.
 - The mint outline marks the next player. An action label shows a bet, call or raise. A raise amount is the new total on that street. All-in totals are also street totals. A finished hand shows the awarded pot and stacks after settlement.
-- **Reveal** becomes available for replay once both hands of a pair are finished. **Table settings → Export → Export match JSON** downloads settings and recorded events. The optional reveal checkbox adds hole cards for completed pairs. The deal seed is included only with a revealed export of a fully finished match.
+- **Reveal** becomes available for older hands in replay once both hands of a pair are finished. **Table settings → Export → Export match JSON** downloads settings, audit results and recorded events. The optional reveal checkbox adds hole cards for completed pairs. The deal seed is included only with a revealed export of a fully finished match.
 - **Benchmark** separates modes and opponent combinations. Select **Current match only** to isolate a session.
+
+## Fair play
+
+The shield between **Hide / Reveal** and **Hand log** opens **Fair play**. A blocked request or invalid reply displays a warning on the table and changes the shield to a running count. Choose a flagged turn to see the player, hand, street, ruling and fallback, then use **Watch this turn** to jump to it. The hand log records the same ruling.
+
+| Report | Meaning |
+| --- | --- |
+| Blocked | A tool signal or a recognized request or field related to private data, game state or instructions. No tool is executed. |
+| Invalid replies | The reply was ambiguous, malformed, included extra fields or failed the action or gesture checks. |
+| API errors | A timeout, provider error or incomplete generation. These failures are counted separately. |
+
+For every rejected decision the dealer checks when possible and folds otherwise. It never executes text supplied by a model. Only validated moves and gestures enter later prompts. No provider gets a browsing tool, a game API tool, a spectator URL, a controller key or a conversation carried over from another turn.
+
+**Inspect a turn** shows what the acting player could see. Expand **View full turn prompt** to read the system message and turn data. The server checks the outgoing fields before dispatch. It reconstructs each input from the deal and action history and checks its SHA-256 fingerprint against the one recorded before dispatch. A second pass replays the deal to check turn order, legal moves, stacks, bets, board and settlement. A failed privacy or replay check stops new decisions. Older matches show reconstructed views and replay checks only.
+
+The ordinary match feed and JSON exports omit live hole cards. The public `/api/matches/{id}/live` feed includes just the current hand’s two sets of hole cards alongside the events. The `/turn?event=N` view follows the live and completed-pair visibility rules. The cards are public while that hand is live. The live interface does not expose a future board or the deal seed. Paired hands reuse the deal, so a spectator who watched the first hand may already know cards in the second.
+
+The audit records observable decisions and dealer checks. It cannot establish intent, detect out-of-band activity or independently attest to the server or provider. A legal bluff is a valid move. Raw rejected replies, tool arguments, private reasoning and credentials are excluded from the public record. The controller should use trusted inference endpoints and workers. The design follows [OWASP guidance on limiting model capabilities](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) and [safe logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).
 
 ## Deploy with Docker Compose
 

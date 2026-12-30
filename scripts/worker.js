@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { PLAYERS, SYSTEM, GESTURES } from '../server/players.js'
+import { hasToolRequest } from '../server/guard.js'
 
 const [host, address, alias] = process.argv.slice(2)
 if (!host || ![host, address, alias].filter(Boolean).every(s => /^[\w][\w.@-]*$/.test(s))) {
@@ -43,6 +44,7 @@ async function answer({ path, payload }) {
   })
   if (!response.ok) throw new Error()
   const result = await response.json()
+  if (hasToolRequest(result)) return { blockedTool: true }
   return { message: { content: result.message.content } }
 }
 

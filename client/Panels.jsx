@@ -3,8 +3,9 @@ import { ArrowRight, ChevronRight, Radio, X } from 'lucide-react'
 import { eventLabel, getJson, playerInfo, modes } from './game'
 import { Settings } from './Settings'
 import { Emblem } from './Table'
+import { FairPlay, ruling } from './FairPlay'
 
-const titles = { benchmark: 'Benchmark', matches: 'Matches', settings: 'Table settings', log: 'Hand log' }
+const titles = { benchmark: 'Benchmark', matches: 'Matches', settings: 'Table settings', log: 'Hand log', review: 'Fair play' }
 const formattedDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const signed = value => value === null ? '—' : (value > 0 ? '+' : '') + value.toFixed(1)
 const timing = ms => ms === null ? '—' : ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s'
@@ -87,7 +88,7 @@ function HandLog({ match, index, seek, close }) {
         <small>{e.state.street} · Pot {e.state.result?.pot ?? e.state.pot}
           {e.kind === 'decision' && ' · ' + timing(e.latency)}</small>
         <strong>{eventLabel(e)}</strong>
-        {e.fallback && <span className="error">Fallback · {e.fallback}</span>}
+        {e.fallback && <span className="error">Fallback · {e.audit && e.audit.code !== 'service' ? ruling(e) : e.fallback}</span>}
         {e.state.result?.reason === 'Fold' && <small>{playerInfo(e.seats[e.state.result.winner]).label} wins {e.state.result.pot}</small>}
       </button>)}
     </div>
@@ -109,6 +110,7 @@ export function Panel({ panel, close, ...props }) {
         {panel.name === 'matches' && <MatchList {...props} initialMode={panel.mode}/>}
         {panel.name === 'benchmark' && <Scores match={props.match}/>}
         {panel.name === 'log' && <HandLog {...props} close={close}/>}
+        {panel.name === 'review' && <FairPlay {...props} close={close}/>}
         {panel.name === 'settings' && <Settings {...props} ModeButtons={ModeButtons} initialMode={panel.mode} running={props.matches.find(m => m.status === 'running')}/>}
       </div>
     </div>

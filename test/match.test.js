@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createMatch, play, publicMatch, revealPair } from '../server/match.js'
-import { turnInput, choose, validateDecision, PLAYERS } from '../server/players.js'
+import { turnInput, choose, validateDecision, PLAYERS, prepareTurn } from '../server/players.js'
 import { deal, startHand, legalMoves, act } from '../server/dealer.js'
 import { benchmark, interval } from '../server/benchmark.js'
 
-const safe = async ({ state }) => ({ move: legalMoves(state)[0], gesture: 'lean', latency: 50 })
+const safe = async ({ moves }) => ({ move: moves[0], gesture: 'lean', latency: 50 })
 
 test('turn privacy and gesture visibility across modes', () => {
   const state = act(startHand(), 'call')
@@ -39,7 +39,8 @@ test('invalid decisions fold or check, record errors, never retain raw model tex
       signal.throwIfAborted()
     }]
   ]) {
-    const answer = await choose({ model:PLAYERS[0], state, cards:deal('a',1), events:[], settings, pair:1, request })
+    const turn = prepareTurn({ model:PLAYERS[0], state, cards:deal('a',1), events:[], settings, pair:1 })
+    const answer = await choose({ ...turn, request })
     assert.equal(answer.fallback, cause)
     assert.equal(answer.move.id, 'fold')
     assert.equal(answer.gesture, 'still')
@@ -49,9 +50,9 @@ test('invalid decisions fold or check, record errors, never retain raw model tex
 
 test('baseline check/calls without requesting Ollama', async () => {
   const model = PLAYERS[2]
-  const first = await choose({model, state:startHand()})
+  const first = await choose({model, moves:legalMoves(startHand())})
   assert.equal(first.move.id, 'call')
-  assert.equal((await choose({model, state:act(startHand(), 'call')})).move.id, 'check')
+  assert.equal((await choose({model, moves:legalMoves(act(startHand(), 'call'))})).move.id, 'check')
 })
 
 test('pairs swap seats, reset stacks, lock reveal and score only completed pairs', async () => {

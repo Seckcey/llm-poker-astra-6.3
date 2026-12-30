@@ -1,0 +1,79 @@
+.fair-button.clear svg { color: var(--green) }
+.live-invite {
+  position: fixed; top: 10%; left: 2.5%; z-index: 12; min-height: 36px;
+  padding: 8px 14px; background: #0c1c19; color: var(--green); border-radius: 30px;
+  border: 1px solid #71d8a3; font-size: clamp(14px,1.1vw,18px); box-shadow: 0 3px 15px #0008;
+}
+.live-invite span { width: .6em; height: .6em; border-radius: 50%; background: currentColor }
+.fair-button.danger, .panel .danger, .table-alert.danger { color: #ffaf91; border-color: #ea8b65 }
+.fair-button.caution, .panel .caution, .table-alert.caution { color: #ffcf78; border-color: #d8a04a }
+.fair-button.danger svg, .fair-button.caution svg, .panel .audit-flags svg, .table-alert svg { color: currentColor }
+.transport .tools { gap: 1vw }
+.transport .tools .outline { min-width: auto; padding-inline: .9em }
+.transport .table-alert {
+  position: fixed; z-index: 10; top: 10%; left: 50%; translate: -50% 0;
+  background: #1c1411f7; border: 1px solid; border-radius: 12px; box-shadow: 0 5px 30px #0009;
+  width: max-content; max-width: min(86vw,520px); font-size: clamp(14px,1.14vw,20px);
+  padding: 9px 15px; white-space: normal; line-height: 1.3;
+}
+.fair-panel { display: grid; gap: 21px; grid-template-columns: minmax(0,1fr) }
+.panel .audit-summary, .turn-inspector {
+  background: #111b20; border: 1px solid #38454a; border-radius: 14px;
+  padding: 17px; display: grid; gap: 12px; grid-template-columns: minmax(0,1fr)
+}
+.panel .audit-summary h3, .panel .audit-summary h3 svg { color: var(--green) }
+.panel .audit-summary.failed h3, .panel .audit-summary.failed svg { color: #ffaf91 }
+.panel .audit-summary p, .panel .audit-note, .turn-inspector small { font-size: 14px; line-height: 1.45 }
+.panel .audit-summary .legacy { color: #efd6a0 }
+.audit-totals { margin: 0; display: flex; padding-top: 12px; border-top: 1px solid #38454a }
+.audit-totals div { display: flex; flex-direction: column-reverse; align-items: center; flex: 1; text-align: center }
+.audit-totals div + div { border-left: 1px solid #38454a }
+.audit-totals dt { font-size: 13px; color: #cdc9c2 }
+.audit-totals dd { margin: 0; font: 550 24px/1.3 var(--display); font-variant-numeric: tabular-nums }
+.audit-flags > div { max-height: 190px; overflow: auto; margin-top: 10px }
+.audit-flags button {
+  width: 100%; gap: 11px; padding: 12px; text-align: left; font-size: 15px; line-height: 1.35;
+  background: #241917; border-radius: 10px; border: 1px solid; margin-bottom: 7px
+}
+.audit-flags button:hover { background: #362320 }
+.audit-flags button svg:last-child { margin-left: auto }
+.audit-flags small { display: block; margin-top: 2px; font-size: 13px }
+.panel .turn-inspector label { display: grid; grid-template-columns: minmax(0,1fr); font-family: var(--display); font-size: 19px }
+.panel .turn-inspector select { width: 100%; text-overflow: ellipsis; font-size: 14px; cursor: pointer }
+.turn-result { --size: 58px; display: flex; gap: 12px; align-items: center; overflow-wrap: anywhere }
+.turn-result strong { font: 560 18px/1.25 var(--display) }
+.turn-result p { font-size: 15px; margin-top: 4px }
+.turn-view { border-top: 1px solid #38454a; padding-top: 14px; font-size: 14px }
+.turn-view strong { color: #f3d49d }
+.turn-view dl { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; margin: 13px 0 }
+.turn-view dt { color: #cdc9c2 }
+.turn-view dd { margin: 0; text-align: right }
+.audit-cards { display: inline-flex; justify-content: end; gap: 4px; flex-wrap: wrap }
+.audit-cards b { padding: 4px 3px; background: var(--cream); color: #090c10; line-height: 1.1; border-radius: 3px }
+.audit-cards .suit-h, .audit-cards .suit-d { color: #ac0a1c }
+.turn-view details { overflow-wrap: anywhere; border-top: 1px solid #38454a; padding-block: 10px 3px }
+.turn-view summary { color: var(--gold); cursor: pointer }
+.turn-view pre { white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; color: #d6ddd9 }
+.turn-inspector .outline { min-height: 39px }
+@media (min-aspect-ratio: 4/5) and (min-width: 721px) and (max-width: 1130px) {
+  .transport .tools .outline { padding-inline: .6em; gap: .35em }
+  .transport .navigation { gap: 1.55vw }
+  .transport .console { font-size: 1.45vw }
+}
+@media (max-width: 720px), (max-aspect-ratio: 4/5) {
+  .transport .tools { gap: 1.8vw }
+  .transport .tools .outline { font-size: clamp(13px,3.65vw,18px); min-height: 36px; padding-inline: .35em; gap: .38em }
+  .transport .tools .outline:first-child { flex: .84 }
+  .transport .tools .outline svg { width: 1.15em }
+  .transport .table-alert { top: 8%; padding: 7px 11px; font-size: 13px }
+  .live-invite { top: 8%; min-height: 30px; padding: 6px 10px; font-size: 13px }
+  .panel .turn-inspector, .panel .audit-summary { padding: 14px }
+}
+@media (max-height: 580px) and (orientation: landscape) {
+  .transport .tools .outline { min-height: 28px; font-size: 12px }
+  .transport .tools .outline:first-child svg, .transport .tools .outline:last-child svg { display: none }
+}
+@media (max-width: 360px) {
+  .transport .tools .outline:first-child svg, .transport .tools .outline:last-child svg { display: none }
+  .audit-totals dt { font-size: 12px }
+}

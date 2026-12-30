@@ -2,6 +2,7 @@ import React from 'react'
 import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronDown, Eye, EyeOff, FastForward, GalleryVerticalEnd,
   List, Pause, Play, Radio, Rewind, RotateCcw, Settings, Spade } from 'lucide-react'
 import { modes } from './game'
+import { FairPlayButton } from './FairPlay'
 
 export function Header({ mode, open, selectMode }) {
   return <header className="topbar">
@@ -26,12 +27,11 @@ export function Header({ mode, open, selectMode }) {
   </header>
 }
 
-export function Controls({ match, index, playing, speed, onSpeed, seek, toggle, live, reveal, onReveal, open }) {
-  const { events, status, done, pairs } = match
+export function Controls({ match, index, playing, speed, onSpeed, seek, toggle, live, reveal, canReveal, onReveal, open }) {
+  const { events, status, pairs } = match
   const head = events.length - 1
   const event = events[index]
   const running = status === 'running'
-  const canReveal = event.pair <= done && !(running && playing && index === head)
   const behind = running && (!playing || index < head)
   const progress = 100 * index / Math.max(1, head)
   const hands = events.filter(e => e.kind === 'blinds')
@@ -69,8 +69,9 @@ export function Controls({ match, index, playing, speed, onSpeed, seek, toggle, 
       </div>
       <div className="group tools">
         <button className="outline" disabled={!canReveal} aria-pressed={reveal}
-          title={canReveal ? 'Toggle both hands in replay' : 'Available after both hands of this pair finish'}
+          title={canReveal ? 'Show or hide both players’ cards' : 'Replay unlocks after both hands of this pair finish'}
           onClick={onReveal}>{reveal ? <EyeOff/> : <Eye/>}{reveal ? 'Hide' : 'Reveal'}</button>
+        <FairPlayButton match={match} event={event} open={open}/>
         <button className="outline" onClick={() => open('log')}><List/>Hand log</button>
       </div>
     </div>

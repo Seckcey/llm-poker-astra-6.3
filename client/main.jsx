@@ -26,20 +26,21 @@ function App() {
   const event = match?.events[index]
   const head = (match?.events.length ?? 0) - 1
   const running = match?.status === 'running'
+  const otherLive = matches.find(item => item.status === 'running' && item.id !== match?.id)
 
   async function watch(id, position) {
     const request = ++ticket.current
     setPanel(null)
     setError('')
     try {
-      const data = await getJson(collection + '/' + id)
+      const data = await getJson(collection + '/' + id + '/live')
       if (request !== ticket.current) return
       const live = position === 'live' || (position == null && data.status === 'running')
       const first = live ? data.events.length - 1 : position ?? highlight(data.events)
       setIndex(Math.max(0, Math.min(data.events.length - 1, first)))
       setPlaying(live && data.status === 'running')
       setMatch(data)
-      setReveal(false)
+      setReveal(live)
       setHoleCards(null)
       setMatches(list => [data, ...list.filter(m => m.id !== id)].sort((a,b) => b.created.localeCompare(a.created)))
     } catch (err) {
@@ -84,7 +85,7 @@ function App() {
     let from = match.events.length
     async function update() {
       try {
-        const data = await getJson(collection + '/' + match.id + '?from=' + from)
+        const data = await getJson(collection + '/' + match.id + '/live?from=' + from)
         if (cancelled) return
         if (data.events.length || data.status !== 'running') {
           from += data.events.length
@@ -113,17 +114,19 @@ function App() {
     return () => clearTimeout(timer)
   }, [index, playing, speed, head, running])
 
-  const allowCards = event && event.pair <= match.done
+  const liveCards = event && match.liveHand?.hand === event.hand ? match.liveHand.holes : null
+  const allowCards = !!event && (!!liveCards || event.pair <= match.done)
+  const visibleCards = reveal && allowCards
+    ? liveCards ?? (holeCards?.pair === event.pair ? holeCards.cards : null) : null
   useEffect(() => {
-    if (!allowCards) setReveal(false)
-    if (!reveal || !allowCards) return
+    if (!reveal || !allowCards || liveCards) return
     let cancelled = false
     const pair = event.pair
     getJson(collection + '/' + match.id + '/reveal?pair=' + pair)
       .then(cards => { if (!cancelled) setHoleCards({ pair, cards }) })
       .catch(err => { if (!cancelled) { setError(err.message); setReveal(false) } })
     return () => { cancelled = true }
-  }, [match?.id, event?.pair, reveal, allowCards])
+  }, [match?.id, event?.pair, reveal, allowCards, !!liveCards])
 
   useEffect(() => {
     if (event) history.replaceState(null, '', '?match=' + match.id + (playing ? '' : '&event=' + index))
@@ -161,11 +164,13 @@ function App() {
   })
   return <div className="app">
     <Header mode={match?.mode ?? 'tells'} open={open} selectMode={selectMode}/>
+    {otherLive && <button className="live-invite" onClick={() => watch(otherLive.id, 'live')}>
+      <span aria-hidden="true"/>Watch live
+    </button>}
     {event ? <>
-      <Table key={match.id} event={event} playing={playing} speed={speed}
-        holes={reveal && allowCards && holeCards?.pair === event.pair ? holeCards.cards : null}/>
+      <Table key={match.id} event={event} playing={playing} speed={speed} holes={visibleCards}/>
       <Controls match={match} index={index} playing={playing} speed={speed} onSpeed={setSpeed}
-        seek={seek} live={() => seek(head, true)} toggle={toggle} reveal={reveal}
+        seek={seek} live={() => seek(head, true)} toggle={toggle} reveal={reveal && allowCards} canReveal={allowCards}
         onReveal={() => setReveal(!reveal)} open={open}/>
     </> : <main className="waiting">{loading ? 'Dealing…' :
       <button className="primary" onClick={() => open('settings')}>New match</button>}</main>}

@@ -106,6 +106,10 @@
 .hole.lifted { visibility: hidden }
 .folding { animation: muck .92s cubic-bezier(.2,.7,.36,1) both }
 .right .folding { --direction: -1 }
+.folding.face-up { animation-name: fold-open }
+@keyframes fold-open {
+  to { translate: calc(var(--direction,1) * 2.4cqw) -1.2cqh; opacity: .78; rotate: calc(var(--direction,1) * 12deg) }
+}
 @keyframes muck {
   0% { opacity: 1 }
   55% { opacity: .86 }

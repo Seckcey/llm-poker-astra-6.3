@@ -2,7 +2,8 @@ import { createServer } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import { createMatch, play, publicMatch, revealPair, summary } from './match.js'
+import { createMatch, play, publicMatch, liveHand, revealPair, summary } from './match.js'
+import { inspectTurn } from './review.js'
 import { benchmark } from './benchmark.js'
 import { PLAYERS, choose } from './players.js'
 import { LABS, LabError } from './catalog.js'
@@ -133,11 +134,23 @@ export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, p
       if (pathname === '/health') return send(200, { status: 'ok' })
       if (pathname === '/api/matches') return send(200, ordered().map(summary))
       if (pathname === '/api/benchmark') return send(200, scores ??= benchmark(ordered()))
-      const route = pathname.match(/^\/api\/matches\/([a-f0-9-]+)(?:\/(reveal|export|benchmark))?$/)
+      const route = pathname.match(/^\/api\/matches\/([a-f0-9-]+)(?:\/(reveal|export|benchmark|turn|live))?$/)
       if (route) {
         const match = matches.get(route[1])
         if (!match) return fail(404, 'Match not found.')
         if (route[2] === 'benchmark') return send(200, benchmark([match]))
+        if (route[2] === 'turn') {
+          const raw = searchParams.get('event')
+          if (!/^\d{1,8}$/.test(raw ?? '')) return fail(400, 'Invalid turn index.')
+          const index = Number(raw)
+          const event = match.events[index]
+          if (event?.kind !== 'decision') return fail(404, 'No decision at this event.')
+          if (event.hand !== liveHand(match)?.hand && !revealPair(match, event.pair)) {
+            return fail(403, 'This replay is available after both hands finish.')
+          }
+          const turn = inspectTurn(match, index)
+          return turn ? send(200, turn) : fail(409, 'No verified model view for this event.')
+        }
         if (route[2] === 'reveal') {
           const cards = revealPair(match, Number(searchParams.get('pair')))
           return cards ? send(200, cards) : fail(403, 'Both hands must finish before replay reveal.')
@@ -148,7 +161,7 @@ export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, p
         }
         const from = Number(searchParams.get('from') ?? 0)
         if (!Number.isSafeInteger(from) || from < 0) return fail(400, 'Invalid event index.')
-        return send(200, publicMatch(match, { from }))
+        return send(200, publicMatch(match, { from, live: route[2] === 'live' }))
       }
       const path = pathname === '/' ? '/index.html' : pathname
       const type = types[extname(path)]

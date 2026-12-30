@@ -1,7 +1,9 @@
 import { randomUUID, randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deal, act, advance, startHand, legalMoves, BIG_BLIND, STACK } from './dealer.js'
-import { choose, PLAYERS, MODES, SYSTEM, validateDecision } from './players.js'
+import { choose, GESTURES, PLAYERS, MODES, SYSTEM, validateDecision, prepareTurn } from './players.js'
+import { turnIsScoped } from './guard.js'
+import { promptDigest, reviewMatch } from './review.js'
 import { parseCloudPlayer } from './catalog.js'
 import { CLOUD_OUTPUT_LIMIT, THINKING_BUDGET } from './cloud.js'
 
@@ -24,12 +26,14 @@ export function createMatch({ mode = 'poker', pairs = 1, players = PLAYERS.slice
       lineup,
       ...(lineup.some(p => p.provider === 'ollama')
         ? { options: { temperature: 0.8, num_predict: 64, num_ctx: 2048, num_thread: 2 } } : {}),
-      systemPrompt: SYSTEM, dealerVersion: 1 },
+      systemPrompt: SYSTEM, dealerVersion: 1, auditVersion: 1 },
     events: []
   }
 }
 
 export async function play(match, { ollama, pace = 1400, onEvent = () => {}, decide = choose }) {
+  if (match.events.length) throw new Error('This match already has events')
+  match.status = 'running'
   const { settings } = match
   for (let pair = 1; pair <= settings.pairs; pair++) {
     const cards = deal(settings.seed, pair)
@@ -42,6 +46,10 @@ export async function play(match, { ollama, pace = 1400, onEvent = () => {}, dec
         const event = { index: match.events.length, hand, pair, seats, kind, state, ...data }
         events.push(event)
         match.events.push(event)
+        if (reviewMatch(match).mismatch !== null) {
+          match.status = 'failed'
+          throw new Error('Dealer verification failed')
+        }
         await onEvent(event)
         if (pace) await delay(pace)
       }
@@ -54,13 +62,23 @@ export async function play(match, { ollama, pace = 1400, onEvent = () => {}, dec
         }
         const seat = state.actor
         const model = seats[seat]
-        const answer = await decide({ model, state, cards, events, settings, pair, ollama })
+        const turn = prepareTurn({ model, state, cards, events, settings, pair, ollama })
         const menu = legalMoves(state)
-        const decision = validateDecision({ action: answer.move?.id, gesture: answer.gesture }, menu, answer.fallback)
+        if (!turnIsScoped(turn.input, state, cards, settings.mode, events, menu, GESTURES)) {
+          match.stopped = 'privacy'
+          match.status = 'failed'
+          throw new Error('Model input failed privacy check')
+        }
+        const inputDigest = promptDigest(SYSTEM, turn.input)
+        const answer = model === PLAYERS[2] ? await choose(turn) : await decide(turn)
+        const { code, ...decision } = validateDecision({ action: answer.move?.id, gesture: answer.gesture },
+          menu, answer.fallback, answer.code)
+        const audit = model === PLAYERS[2] ? { code: 'baseline' } : { code, inputDigest }
         const before = state.stacks[seat]
         state = act(state, decision.move.id)
         await emit('decision', {
           seat, model, menu: menu.map(item => item.id), ...decision,
+          ...(settings.auditVersion === 1 ? { audit } : {}),
           latency: answer.latency, paid: before - state.stacks[seat]
         })
       }
@@ -87,9 +105,23 @@ export function revealPair(match, pair) {
   return deal(match.settings.seed, pair).holes
 }
 
-export function publicMatch(match, { reveal = false, from = 0 } = {}) {
+// Reuse the two visible sets of hole cards across spectators polling this hand.
+const spectatorHands = new WeakMap()
+
+export function liveHand(match) {
+  const latest = match.events.at(-1)
+  if (match.status !== 'running' || !latest || reviewMatch(match).mismatch !== null) return null
+  if (spectatorHands.get(match)?.hand !== latest.hand) {
+    spectatorHands.set(match, { hand: latest.hand, pair: latest.pair, holes: deal(match.settings.seed, latest.pair).holes })
+  }
+  return spectatorHands.get(match)
+}
+
+export function publicMatch(match, { reveal = false, from = 0, live = false } = {}) {
   const { seed, ...settings } = match.settings
-  const visible = { ...summary(match), settings, finished: match.finished, events: match.events.slice(from) }
+  const visible = { ...summary(match), settings, finished: match.finished, events: match.events.slice(from),
+    review: reviewMatch(match), stopped: match.stopped }
+  if (live) visible.liveHand = liveHand(match)
   if (reveal) {
     visible.holesByPair = Array.from({ length: visible.done }, (_, i) => revealPair(match, i + 1))
     if (match.status === 'complete') settings.seed = seed

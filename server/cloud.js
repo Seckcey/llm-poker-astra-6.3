@@ -1,4 +1,5 @@
 import { LABS, authHeaders } from './catalog.js'
+import { blockedTool, hasToolRequest, parseDecision } from './guard.js'
 
 export const CLOUD_OUTPUT_LIMIT = 8192
 export const THINKING_BUDGET = { none: 0, low: 512, medium: 2048, high: 6144 }
@@ -69,15 +70,15 @@ function buildRequest({ provider, model, effort }, metadata, system, input) {
   }
 }
 
-function answerText(provider, result) {
-  if (provider === 'anthropic') return result.content?.find(item => item.type === 'text')?.text
+function answerParts(provider, result) {
+  if (provider === 'anthropic') return result.content?.filter(item => item.type === 'text') ?? []
   if (provider === 'google') {
-    const parts = result.candidates?.[0]?.content?.parts ??
-      result.steps?.findLast(step => step.type === 'model_output')?.content ?? result.outputs
-    return parts?.find(part => !part.thought && (!part.type || part.type === 'text'))?.text
+    const parts = result.candidates?.flatMap(item => item.content?.parts ?? []) ??
+      result.steps?.flatMap(step => step.type === 'model_output' ? step.content : []) ?? result.outputs ?? []
+    return parts.filter(part => !part.thought && (!part.type || part.type === 'text'))
   }
-  const message = result.output?.findLast(item => item.type === 'message' && (!item.role || item.role === 'assistant'))
-  return message?.content?.find(item => item.type === 'output_text')?.text
+  const messages = result.output?.filter(item => item.type === 'message' && (!item.role || item.role === 'assistant')) ?? []
+  return messages.flatMap(item => item.content ?? []).filter(item => item.type === 'output_text')
 }
 
 // Credentials and HTTP response objects stay inside this closure. No raw
@@ -94,11 +95,12 @@ export async function cloudDecision(connection, system, input, signal, request) 
     })
     if (!response.ok) return { cause: name + ' HTTP ' + response.status }
     const data = await response.json()
+    if (hasToolRequest(data)) return blockedTool()
     if (data.status === 'incomplete' || data.stop_reason === 'max_tokens' ||
         data.candidates?.[0]?.finishReason === 'MAX_TOKENS') return { cause: name + ' output limit' }
-    const text = answerText(spec.provider, data)
-    if (typeof text !== 'string' || text.length > 1024) return { cause: name + ' missing decision' }
-    return { value: JSON.parse(text.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi, '')) }
+    const parts = answerParts(spec.provider, data)
+    if (parts.length > 1) return { code: 'multiple', cause: 'Multiple replies' }
+    return parseDecision(parts[0]?.text, name)
   } catch (error) {
     if (signal.aborted) return { cause: name + ' timeout' }
     return { cause: name + (error instanceof SyntaxError ? ' malformed response' : ' unavailable') }
