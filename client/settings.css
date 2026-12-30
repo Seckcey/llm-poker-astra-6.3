@@ -1,0 +1,95 @@
+.panel .settings-body {
+  --edge: #38454a;
+  --surface: #121b21;
+  --muted: #bbc5c5;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0,1fr);
+}
+.panel .settings-body form { padding: 0; margin: 0; border: 0 }
+.panel .settings-body .hint { color: var(--muted); font-size: 14px; line-height: 1.4 }
+.panel .settings-body .message { font-size: 14px; color: var(--green) }
+.panel .settings-body .message.error { color: #ffac87 }
+.panel .settings-tabs { background: #0a0f14; border-color: #594931 }
+.panel .settings-tabs [aria-pressed=true] { background: #392f20; color: #ffdc92 }
+.panel .settings-tabs button { font-weight: 580; font-size: 15px }
+.panel .settings-body .unlock { display: flex; align-items: end; gap: 10px }
+.panel .unlock label, .panel .key-form label {
+  display: grid; grid-template-columns: minmax(0,1fr); flex: 1;
+  min-width: 0; font-size: 14px; gap: 5px; color: var(--muted);
+}
+.panel .settings-body input[type=password] { width: 100%; background: #10171e; font-size: 16px }
+.panel .settings-body input::placeholder { font-size: 14px; color: #9daab2 }
+.panel .settings-body .unlock button { height: 40px; border-radius: 8px; margin: 0; font-size: 15px }
+.panel .settings-body .unlocked { display: flex; align-items: center; justify-content: space-between; font-size: 14px }
+.unlocked span { display: flex; align-items: center; gap: 7px; color: var(--green) }
+.unlocked svg { width: 19px; height: 19px }
+.unlocked button { min-height: 26px; padding-inline: 8px }
+.panel .settings-body .match-form { display: grid; gap: 13px; grid-template-columns: minmax(0,1fr) }
+.panel .settings-body .match-form > * { margin: 0 }
+.panel .settings-body .match-form .hint { margin-top: -5px }
+.panel .seat-settings {
+  min-width: 0; padding: 12px 14px 14px; margin: 0; border-radius: 14px;
+  border: 1px solid var(--edge); background: var(--surface);
+}
+.seat-title, .key-summary { display: flex; align-items: center; gap: 10px }
+.seat-title strong, .key-summary strong { font: 550 17px/1.2 var(--display); letter-spacing: -.02em }
+.seat-title img {
+  aspect-ratio: 1; width: 38px; object-fit: cover; border: 1px solid #9c733d;
+  background: #27201e; border-radius: 50%;
+}
+.panel .seat-settings select {
+  margin-left: auto; width: 62%; min-width: 0; min-height: 37px;
+  background: #0c1319; font-size: 14px; cursor: pointer; text-overflow: ellipsis;
+}
+.panel .seat-settings select:disabled { color: var(--muted); opacity: .85; cursor: default }
+.panel .seat-settings label { margin-top: 9px; color: var(--muted); font-size: 15px }
+.panel .seat-settings select { color: var(--cream) }
+.seat-settings small { display: block; margin-top: 5px }
+.seat-settings .link-button { font-size: 15px; color: var(--gold); margin: 16px 0 3px }
+.panel .pair-count span { margin-left: auto; color: var(--muted); padding-right: 6px }
+.panel .settings-body .pair-count input { width: 76px; text-align: center; min-height: 36px }
+.panel .settings-body .hint.billing { color: #f4d397; font-size: 14px }
+.key-row { padding: 15px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--edge) }
+.key-row.expanded { border-color: #b68847 }
+.key-summary { --size: 58px; min-height: 44px }
+.key-summary > div { display: grid; gap: 3px; margin-right: auto }
+.key-summary small { font: 13px/1.3 system-ui,sans-serif }
+.key-summary button { font-size: 14px; min-height: 36px; min-width: 30px }
+.key-summary .key-action { color: var(--gold); font-size: 15px }
+.key-row .key-form { margin-top: 14px !important }
+.panel .key-form .primary { min-height: 40px; font-size: 15px }
+.panel .key-form .disconnect { display: flex; margin: 12px auto 0; min-height: 30px; color: #ffc39f }
+.panel .key-form .outline { width: 100%; min-height: 40px }
+.panel .key-row .positive { color: var(--green) }
+.panel .key-row .error { font-size: 14px }
+.panel .export-panel { overflow-wrap: anywhere }
+.emblem.openai { background: #126151; color: #d9fff2 }
+.emblem.anthropic { background: #a94425; color: #fff4db }
+.emblem.google { background: #2354a0; color: #eff6ff }
+.emblem.xai { background: #2a2732; color: white }
+.emblem b { font: 560 calc(var(--size) * .39)/1 var(--display) }
+.identity h2.cloud-name {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: .32em;
+  font-size: calc(var(--size) * .24); min-height: calc(var(--size) * .345)
+}
+.cloud-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.cloud-name small { flex: none; font: 550 max(10px, .72em)/1.1 var(--serif); color: #fdce80; letter-spacing: 0 }
+.scoreTitle strong, .entry-info strong { overflow-wrap: anywhere }
+.scoreTitle b { flex: none }
+@media (max-width: 440px) {
+  .panel .seat-settings { padding: 10px 11px }
+  .seat-title { gap: 7px }
+  .seat-title strong { font-size: 16px }
+  .seat-title img { width: 33px }
+  .panel .seat-settings select { width: 60% }
+  .key-summary { --size: 48px; gap: 7px }
+  .key-summary strong { font-size: 16px }
+  .panel .settings-body { gap: 12px }
+  .panel .settings-body .match-form { gap: 10px }
+}
+@media (max-width: 360px) {
+  .panel .settings-tabs button { font-size: 13px }
+  .panel .seat-settings select { width: 56% }
+  .panel .key-summary .emblem { display: none }
+}

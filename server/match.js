@@ -2,16 +2,28 @@ import { randomUUID, randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { deal, act, advance, startHand, legalMoves, BIG_BLIND, STACK } from './dealer.js'
 import { choose, PLAYERS, MODES, SYSTEM, validateDecision } from './players.js'
+import { parseCloudPlayer } from './catalog.js'
+import { CLOUD_OUTPUT_LIMIT, THINKING_BUDGET } from './cloud.js'
 
 export function createMatch({ mode = 'poker', pairs = 1, players = PLAYERS.slice(0, 2) }, timeoutMs = 60000) {
   if (!MODES.includes(mode) || !Number.isInteger(pairs) || pairs < 1 || pairs > 100 ||
       !Array.isArray(players) || players.length !== 2 || players[0] === players[1] ||
-      !players.every(player => PLAYERS.includes(player))) throw new Error('Invalid settings')
+      !players.every(player => PLAYERS.includes(player) || parseCloudPlayer(player))) throw new Error('Invalid settings')
+  const lineup = players.map(player => {
+    const spec = parseCloudPlayer(player)
+    if (!spec) return { provider: player === PLAYERS[2] ? 'baseline' : 'ollama', model: player }
+    if (spec.provider === 'google' && spec.model.startsWith('gemini-2.')) {
+      spec.thinkingBudget = THINKING_BUDGET[spec.effort]
+    }
+    return { ...spec, maxOutputTokens: CLOUD_OUTPUT_LIMIT }
+  })
   return {
     id: randomUUID(), created: new Date().toISOString(), status: 'running',
     settings: { mode, players, pairs, stack: STACK, blinds: [1, BIG_BLIND],
       seed: randomBytes(24).toString('hex'), timeoutMs,
-      options: { temperature: 0.8, num_predict: 64, num_ctx: 2048, num_thread: 2 },
+      lineup,
+      ...(lineup.some(p => p.provider === 'ollama')
+        ? { options: { temperature: 0.8, num_predict: 64, num_ctx: 2048, num_thread: 2 } } : {}),
       systemPrompt: SYSTEM, dealerVersion: 1 },
     events: []
   }

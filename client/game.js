@@ -1,7 +1,33 @@
-export const models = {
+export const localModels = {
   'qwen2.5:1.5b': { name: 'Qwen 2.5', id: 'qwen', character: 'fox' },
   'llama3.2:1b': { name: 'Llama 3.2', id: 'llama', character: 'panther' },
   'baseline:check-call': { name: 'Baseline', id: 'bot' }
+}
+export const labs = {
+  openai: { name: 'OpenAI', mark: 'O' },
+  anthropic: { name: 'Anthropic', mark: 'A' },
+  xai: { name: 'xAI · Grok', mark: 'X' },
+  google: { name: 'Google · Gemini', mark: 'G' }
+}
+export const effortNames = {
+  default: 'Provider default', none: 'None', minimal: 'Minimal', low: 'Low',
+  medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max'
+}
+
+export function playerInfo(player) {
+  if (Object.hasOwn(localModels, player)) return { ...localModels[player], label: localModels[player].name }
+  const [id, model, effort] = player.split(':')
+  const short = model.replace(/-20\d\d-?\d\d-?\d\d$/, '').replace(/-preview$/, '')
+    .replace(/^claude-/, '').replace(/^(opus|sonnet|haiku|fable)-(\d)-(\d)/, '$1 $2.$3')
+    .replace(/^gpt-/, 'GPT ').replaceAll('-', ' ').replace(/\b[a-z]/g, s => s.toUpperCase())
+  const level = effort === 'default' ? 'Default' : effortNames[effort]
+  return { id, name: short, model, level, label: short + ' · ' + level, full: model + ' · ' + effortNames[effort] }
+}
+
+export function characterFor(player, opponent, index) {
+  if (localModels[player]?.character) return localModels[player].character
+  if (localModels[opponent]?.character) return localModels[opponent].character === 'fox' ? 'panther' : 'fox'
+  return index === 0 ? 'fox' : 'panther'
 }
 export const gestures = {
   still: 'Holds still', tap: 'Taps the felt', peek: 'Looks at cards',
@@ -38,9 +64,9 @@ export function eventLabel(event) {
   if (kind === 'street') return state.street
   if (kind === 'showdown') {
     const { winner, ranks, pot } = state.result
-    return winner === null ? 'Split pot · ' + ranks[0] : models[seats[winner]].name + ' won ' + pot + ' · ' + ranks[winner]
+    return winner === null ? 'Split pot · ' + ranks[0] : playerInfo(seats[winner]).label + ' won ' + pot + ' · ' + ranks[winner]
   }
-  return models[model].name + ' · ' + actionLabel(event) + ' · ' + gestures[gesture]
+  return playerInfo(model).label + ' · ' + actionLabel(event) + ' · ' + gestures[gesture]
 }
 
 export function highlight(events) {

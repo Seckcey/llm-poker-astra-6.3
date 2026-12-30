@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { legalMoves } from './dealer.js'
+import { parseCloudPlayer } from './catalog.js'
+import { decisionSchema } from './cloud.js'
 
 export const PLAYERS = ['qwen2.5:1.5b', 'llama3.2:1b', 'baseline:check-call']
 export const GESTURES = ['peek', 'tap', 'count', 'lean', 'still']
@@ -43,7 +45,7 @@ export function validateDecision(value, options, cause = null) {
   return { move, gesture: value.gesture, fallback: null }
 }
 
-export async function choose({ model, state, cards, events, settings, pair, ollama, request = fetch }) {
+export async function choose({ model, state, cards, events, settings, pair, ollama, request = fetch, cloud }) {
   const options = legalMoves(state)
   if (model === PLAYERS[2]) {
     return { move: options.find(m => ['call', 'check'].includes(m.id)),
@@ -52,6 +54,10 @@ export async function choose({ model, state, cards, events, settings, pair, olla
   const input = turnInput(state, cards.holes, settings.mode, events)
   const signal = AbortSignal.timeout(settings.timeoutMs)
   const start = performance.now()
+  if (parseCloudPlayer(model)) {
+    const result = await cloud(model, SYSTEM, input, signal)
+    return { ...validateDecision(result.value, options, result.cause), latency: Math.round(performance.now() - start) }
+  }
   let value
   let cause
   try {
@@ -60,13 +66,7 @@ export async function choose({ model, state, cards, events, settings, pair, olla
       body: JSON.stringify({
         model, stream: false,
         messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: JSON.stringify(input) }],
-        format: {
-          type: 'object', additionalProperties: false, required: ['action', 'gesture'],
-          properties: {
-            action: { type: 'string', enum: input.legalActions },
-            gesture: { type: 'string', enum: GESTURES }
-          }
-        },
+        format: decisionSchema(input),
         options: { ...settings.options, seed: decisionSeed(settings.seed, pair, events.length) }
       })
     })

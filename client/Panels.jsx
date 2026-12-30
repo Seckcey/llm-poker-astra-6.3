@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, ChevronRight, Download, KeyRound, LockKeyhole, Radio, X } from 'lucide-react'
-import { eventLabel, getJson, models, modes } from './game'
+import { ArrowRight, ChevronRight, Radio, X } from 'lucide-react'
+import { eventLabel, getJson, playerInfo, modes } from './game'
+import { Settings } from './Settings'
 import { Emblem } from './Table'
 
 const titles = { benchmark: 'Benchmark', matches: 'Matches', settings: 'Table settings', log: 'Hand log' }
@@ -26,7 +27,7 @@ function MatchList({ match, matches, initialMode, watch, open }) {
         onClick={() => watch(m.id, m.status === 'running' ? 'live' : 0)}>
         <span className="entry-info">
           <small>{m.status === 'running' ? <><Radio/> Live</> : m.status === 'failed' ? 'Interrupted' : formattedDate.format(new Date(m.created))}</small>
-          <strong>{m.players.map(model => models[model].name).join(' vs ')}</strong>
+          <strong>{m.players.map(model => playerInfo(model).label).join(' vs ')}</strong>
           <small>{m.done} / {m.pairs} pairs complete {m.id === match?.id && ' · Viewing'}</small>
         </span>
         <ChevronRight/>
@@ -57,7 +58,7 @@ function Scores({ match }) {
     {list.map(({ rows, pairs }) => <section className="score" key={rows[0].model + rows[1].model}>
       <h3>{pairs} completed {pairs === 1 ? 'pair' : 'pairs'} · {2 * pairs} hands</h3>
       {rows.map(r => <div className="stat" key={r.model}>
-        <div className="scoreTitle"><Emblem model={r.model}/><strong>{models[r.model].name}</strong>
+        <div className="scoreTitle"><Emblem model={r.model}/><strong title={playerInfo(r.model).full}>{playerInfo(r.model).label}</strong>
           <b className={r.bb100 > 0 ? 'positive' : ''}>{signed(r.bb100)} <small>BB/100</small></b></div>
         <dl>
           <dt>95% range</dt><dd>{r.range ? r.range.map(signed).join(' to ') : 'Insufficient data'}</dd>
@@ -77,7 +78,7 @@ function HandLog({ match, index, seek, close }) {
   useEffect(() => { current.current?.scrollIntoView({ block: 'nearest' }) }, [index])
   return <>
     <h3>Hand {event.hand} · Pair {event.pair} {event.hand % 2 ? 'A' : 'B'}</h3>
-    <p>{models[event.seats[0]].name} has the button and posts 1. {models[event.seats[1]].name} posts 2.</p>
+    <p>{playerInfo(event.seats[0]).label} has the button and posts 1. {playerInfo(event.seats[1]).label} posts 2.</p>
     <div className="entries">
       {match.events.filter(e => e.hand === event.hand).map(e => <button key={e.index}
         ref={e.index === index ? current : null} aria-current={e.index === index}
@@ -87,64 +88,9 @@ function HandLog({ match, index, seek, close }) {
           {e.kind === 'decision' && ' · ' + timing(e.latency)}</small>
         <strong>{eventLabel(e)}</strong>
         {e.fallback && <span className="error">Fallback · {e.fallback}</span>}
-        {e.state.result?.reason === 'Fold' && <small>{models[e.seats[e.state.result.winner]].name} wins {e.state.result.pot}</small>}
+        {e.state.result?.reason === 'Fold' && <small>{playerInfo(e.seats[e.state.result.winner]).label} wins {e.state.result.pot}</small>}
       </button>)}
     </div>
-  </>
-}
-
-function Settings({ match, initialMode, watch, running }) {
-  const [mode, select] = useState(initialMode ?? match?.mode ?? 'tells')
-  const [error, setError] = useState()
-  const [busy, setBusy] = useState(false)
-  const [includeCards, setIncludeCards] = useState(false)
-  async function start(e) {
-    e.preventDefault()
-    const data = new FormData(e.currentTarget)
-    const players = [data.get('a'), data.get('b')]
-    if (players[0] === players[1]) return setError('Select two different players.')
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await getJson('/api/matches', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.get('key').trim() },
-        body: JSON.stringify({ mode, players, pairs: Number(data.get('pairs')) })
-      })
-      watch(result.id, 'live')
-    } catch (err) {
-      setBusy(false)
-      setError(err.message)
-    }
-  }
-  return <>
-    {match && <section>
-      <h3>{modes[match.mode]} · {match.pairs * 2} hands</h3>
-      <p>Heads-up no-limit Hold’em · Play chips<br/>200 per seat · Blinds 1 / 2 · Seats swap each pair</p>
-      <label className="check-row">
-        <input type="checkbox" checked={includeCards} disabled={!match.done} onChange={e => setIncludeCards(e.target.checked)}/>
-        Reveal completed pairs in export
-      </label>
-      <a className="export outline" href={'/api/matches/' + match.id + '/export' + (includeCards ? '?reveal=1' : '')}
-        download><Download/>Export match JSON</a>
-    </section>}
-    <form onSubmit={start}>
-      <h3><LockKeyhole/>New match</h3>
-      <ModeButtons mode={mode} select={select}/>
-      <p>{mode === 'tells' ? 'Models and spectators can see gestures.' : 'Only spectators can see gestures.'}</p>
-      {['a','b'].map((id,i) => <label key={id}>Player {i + 1}
-        <select name={id} defaultValue={Object.keys(models)[i]}>
-          {Object.keys(models).map(model => <option value={model} key={model}>
-            {models[model].id === 'bot' ? 'Baseline bot · Check / call' : model}
-          </option>)}
-        </select>
-      </label>)}
-      <label>Deal pairs<input name="pairs" type="number" min={1} max={100} required defaultValue={1}/></label>
-      <label>Controller key<input name="key" type="password" autoComplete="off" required/></label>
-      {error && <p role="alert" className="error">{error}</p>}
-      {running ? <button type="button" className="primary" onClick={() => watch(running.id, 'live')}><Radio/>Watch live match</button> :
-        <button className="primary" type="submit" disabled={busy}>{busy ? <Check/> : <KeyRound/>} {busy ? 'Starting…' : 'Start match'}</button>}
-    </form>
   </>
 }
 
@@ -163,7 +109,7 @@ export function Panel({ panel, close, ...props }) {
         {panel.name === 'matches' && <MatchList {...props} initialMode={panel.mode}/>}
         {panel.name === 'benchmark' && <Scores match={props.match}/>}
         {panel.name === 'log' && <HandLog {...props} close={close}/>}
-        {panel.name === 'settings' && <Settings {...props} initialMode={panel.mode} running={props.matches.find(m => m.status === 'running')}/>}
+        {panel.name === 'settings' && <Settings {...props} ModeButtons={ModeButtons} initialMode={panel.mode} running={props.matches.find(m => m.status === 'running')}/>}
       </div>
     </div>
   </dialog>

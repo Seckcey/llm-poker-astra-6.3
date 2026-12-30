@@ -1,10 +1,10 @@
 import React, { useLayoutEffect, useRef } from 'react'
 import { Bot, Coins } from 'lucide-react'
 import { Board, HoleCards } from './Cards'
-import { eventLabel, gestures, models, playerStatus } from './game'
+import { characterFor, eventLabel, gestures, labs, playerInfo, playerStatus } from './game'
 
 export function Emblem({ model }) {
-  const type = models[model].id
+  const type = playerInfo(model).id
   return <span className={'emblem ' + type} aria-hidden="true">
     {type === 'qwen' ? <svg viewBox="0 0 48 48" fill="currentColor">
       {[0,120,240].map(rotation => <g key={rotation} transform={'rotate(' + rotation + ' 24 24)'}>
@@ -14,15 +14,15 @@ export function Emblem({ model }) {
     </svg> : type === 'llama' ? <svg viewBox="0 0 50 48">
       <path d="M25 23C19 14 16 10 12 11 5 12 1 29 5 35 12 44 18 32 25 21 30 12 35 8 40 13 45 18 49 35 41 37 35 39 30 31 25 23Z"
         fill="none" stroke="currentColor" strokeWidth="4.8" strokeLinecap="round"/>
-    </svg> : <Bot/>}
+    </svg> : labs[type] ? <b>{labs[type].mark}</b> : <Bot/>}
   </span>
 }
 
 function Player({ seat, event, holes }) {
   const { state, seats, gesture } = event
   const model = seats[seat]
-  const info = models[model]
-  const character = info.character ?? (models[seats[1 - seat]].character === 'fox' ? 'panther' : 'fox')
+  const info = playerInfo(model)
+  const character = characterFor(model, seats[1 - seat], event.hand % 2 ? seat : 1 - seat)
   const flipped = (character === 'fox') !== (seat === 0)
   const pose = event.seat === seat ? gesture : 'still'
   const active = state.actor === seat
@@ -30,7 +30,7 @@ function Player({ seat, event, holes }) {
   const folded = event.seat === seat && event.move.action === 'fold'
   return <div className={'seat ' + (seat ? 'right' : 'left')}>
     <div className={'player ' + character + ' ' + pose} data-pose={pose} role="img"
-      aria-label={info.name + ' · ' + gestures[pose]}>
+      aria-label={info.label + ' · ' + gestures[pose]}>
       <div className={flipped ? 'reverse' : ''}>
         {pose === 'tap' && <span aria-hidden="true" className="tap-mark" key={'tap-' + event.index}/>}
         <img className="portrait" key={event.seat === seat ? event.index : 'idle'}
@@ -47,7 +47,9 @@ function Player({ seat, event, holes }) {
     <div className={'plate' + (active ? ' active' : '') + (winner ? ' winner' : '')}>
       <Emblem model={model}/>
       <div className="identity">
-        <h2>{info.name}</h2>
+        <h2 className={info.level ? 'cloud-name' : undefined} title={info.full}>
+          <span>{info.name}</span>{info.level && <small>{info.level}</small>}
+        </h2>
         <div className="stack-line">
           <span className="stack" aria-label={state.stacks[seat] + ' chips'}>
             <Coins strokeWidth={2.5}/>{state.stacks[seat]}

@@ -5,6 +5,8 @@ import { extname, join } from 'node:path'
 import { createMatch, play, publicMatch, revealPair, summary } from './match.js'
 import { benchmark } from './benchmark.js'
 import { PLAYERS, choose } from './players.js'
+import { LABS, LabError } from './catalog.js'
+import { openLabs } from './credentials.js'
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }
@@ -38,15 +40,17 @@ async function readSettings(req) {
   return value
 }
 
-export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, pace, request = fetch }) {
+export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, pace, request = fetch, cloudRequest = fetch, configured }) {
   await mkdir(dataDir, { recursive: true })
+  const labs = await openLabs({ dataDir, controller: key, configured, request: cloudRequest })
+  const failures = new Map()
   const matches = await loadMatches([examples, dataDir].filter(Boolean))
   let busy = false
   let scores
   const ordered = () => [...matches.values()].sort((a, b) => b.created.localeCompare(a.created))
-  async function run(match) {
+  async function run(match, cloud) {
     try {
-      await play(match, { ollama, pace, decide: args => choose({ ...args, request }), onEvent: event => {
+      await play(match, { ollama, pace, decide: args => choose({ ...args, request, cloud }), onEvent: event => {
         if (event?.state.result) scores = undefined
       } })
       await writeFile(join(dataDir, match.id + '.json'), JSON.stringify(match), { flag: 'wx', mode: 0o600 })
@@ -60,7 +64,7 @@ export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, p
   }
 
   return createServer(async (req, res) => {
-    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('Cache-Control', 'no-store')
@@ -71,32 +75,58 @@ export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, p
     const fail = (code, error) => send(code, { error })
     try {
       const { pathname, searchParams } = new URL(req.url, 'http://poker.invalid')
-      if (pathname === '/api/matches' && req.method === 'POST') {
-        if (!authorized(req, key)) return fail(401, 'A valid controller key is required.')
-        if (!req.headers['content-type']?.startsWith('application/json')) return fail(415, 'Send JSON.')
-        let match
+      const start = pathname === '/api/matches' && req.method === 'POST'
+      const lab = pathname.match(/^\/api\/labs(?:\/([a-z]+))?$/)
+      if (start || lab) {
+        if (!authorized(req, key)) {
+          const address = req.socket.remoteAddress
+          const now = Date.now()
+          for (const [ip, entry] of failures) if (entry.until <= now) failures.delete(ip)
+          const entry = failures.get(address) ?? { count: 0, until: now + 900000 }
+          if (failures.size < 4096) failures.set(address, entry)
+          if (++entry.count > 10) return fail(429, 'Too many invalid controller attempts.')
+          return fail(401, 'A valid controller key is required.')
+        }
+        if (lab?.[1] && !Object.hasOwn(LABS, lab[1])) return fail(404, 'Unknown lab.')
+        if (lab && req.method === 'GET') {
+          return send(200, lab[1] ? await labs.refresh(lab[1]) : await labs.describeAll())
+        }
+        if (!start && (!lab[1] || !['PUT', 'DELETE'].includes(req.method))) return fail(405, 'Unsupported operation.')
+        if (req.headers['content-type']?.split(';')[0] !== 'application/json') return fail(415, 'Send JSON.')
+        let payload
+        try { payload = await readSettings(req) }
+        catch { return fail(400, 'Invalid JSON request.') }
+        if (lab) {
+          if (busy) return fail(409, 'Wait until the current match finishes to change keys.')
+          return send(200, await labs.change(lab[1], req.method, payload))
+        }
+        let match, cloud
         try {
-          match = createMatch(await readSettings(req), timeoutMs)
+          match = createMatch(payload, timeoutMs)
         } catch {
           return fail(400, 'Choose a mode, two different players and 1 to 100 pairs.')
         }
         if (busy) return fail(409, 'A match is already running.')
         busy = true
         try {
-          const available = (await (await request(ollama + '/api/tags', {
-            signal: AbortSignal.timeout(9000)
-          })).json()).models
-          const models = match.settings.players.filter(p => p !== PLAYERS[2])
-          if (models.some(model => !available.some(item => item.name === model))) throw new Error()
-          match.settings.modelDigests = Object.fromEntries(available.filter(m => models.includes(m.name))
-            .map(m => [m.name, m.digest]))
-        } catch {
+          cloud = await labs.prepare(match.settings.players)
+          const models = match.settings.players.filter(p => PLAYERS.slice(0, 2).includes(p))
+          if (models.length) {
+            const available = (await (await request(ollama + '/api/tags', {
+              signal: AbortSignal.timeout(9000)
+            })).json()).models
+            if (models.some(model => !available.some(item => item.name === model))) throw new Error()
+            match.settings.modelDigests = Object.fromEntries(available.filter(m => models.includes(m.name))
+              .map(m => [m.name, m.digest]))
+          }
+        } catch (error) {
           busy = false
+          if (error instanceof LabError) throw error
           return fail(503, 'Ollama or a selected model is unavailable.')
         }
         matches.set(match.id, match)
         scores = undefined
-        void run(match)
+        void run(match, cloud)
         return send(201, summary(match))
       }
       if (req.method !== 'GET') return fail(405, 'Read-only endpoint.')
@@ -129,6 +159,7 @@ export async function buildServer({ dataDir, examples, key, ollama, timeoutMs, p
       res.writeHead(200, { 'Content-Type': type })
       res.end(body)
     } catch (error) {
+      if (error instanceof LabError) return fail(error.status, error.message)
       if (error.code === 'ENOENT') return fail(404, 'Not found.')
       return fail(500, 'Could not complete this request.')
     }

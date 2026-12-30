@@ -4,6 +4,9 @@ services:
   web:
     build: .
     restart: unless-stopped
+    env_file:
+      - path: .env.cloud
+        required: false
     ports:
       - "127.0.0.1:${POKER_PORT:-14396}:3000"
     environment:

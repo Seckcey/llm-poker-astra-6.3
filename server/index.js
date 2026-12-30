@@ -9,6 +9,10 @@ if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 300000) throw
 const server = await buildServer({
   dataDir: process.env.DATA_DIR ?? 'data', examples: 'examples', key, timeoutMs,
   request: process.env.POKER_INFERENCE === 'bridge' ? listenForWorker() : fetch,
+  configured: {
+    openai: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY,
+    xai: process.env.XAI_API_KEY, google: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
+  },
   ollama: process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434'
 })
 const port = Number(process.env.POKER_PORT ?? 3000)
