@@ -1,0 +1,37 @@
+name: astra-poker
+
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POKER_PORT:-14396}:3000"
+    environment:
+      POKER_INFERENCE: ${POKER_INFERENCE:-direct}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      LISTEN_HOST: 0.0.0.0
+      DATA_DIR: /app/data
+      CONTROLLER_KEY_FILE: /run/secrets/controller
+      DECISION_TIMEOUT_MS: ${DECISION_TIMEOUT_MS:-60000}
+    volumes:
+      - matches:/app/data
+    secrets:
+      - controller
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cpus: 0.50
+    mem_limit: 384m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+secrets:
+  controller:
+    file: ./controller.key
+volumes:
+  matches:

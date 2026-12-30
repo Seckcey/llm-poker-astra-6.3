@@ -1,0 +1,25 @@
+{
+  "name": "model-poker-astra",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --test",
+    "match": "node --env-file-if-exists=.env scripts/match.js",
+    "worker": "node scripts/worker.js",
+    "key": "node scripts/key.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "^6.0.2",
+    "@fontsource-variable/source-serif-4": "^6.0.2",
+    "lucide-react": "^1.97.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

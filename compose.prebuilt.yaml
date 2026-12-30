@@ -1,0 +1,7 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.runtime
+    environment:
+      POKER_INFERENCE: bridge

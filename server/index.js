@@ -1,0 +1,17 @@
+import { readFileSync } from 'node:fs'
+import { buildServer } from './http.js'
+import { listenForWorker } from './relay.js'
+
+const key = readFileSync(process.env.CONTROLLER_KEY_FILE ?? 'controller.key', 'utf8').trim()
+if (key.length < 32) throw new Error('A controller key of at least 32 characters is required.')
+const timeoutMs = Number(process.env.DECISION_TIMEOUT_MS ?? 60000)
+if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 300000) throw new Error('Invalid timeout')
+const server = await buildServer({
+  dataDir: process.env.DATA_DIR ?? 'data', examples: 'examples', key, timeoutMs,
+  request: process.env.POKER_INFERENCE === 'bridge' ? listenForWorker() : fetch,
+  ollama: process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434'
+})
+const port = Number(process.env.POKER_PORT ?? 3000)
+server.listen(port, process.env.LISTEN_HOST ?? '127.0.0.1', () => {
+  console.log('Model Poker listening on port', port)
+})
